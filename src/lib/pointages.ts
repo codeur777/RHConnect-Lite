@@ -4,7 +4,7 @@ import { query, transaction, type EtapeTransaction } from "./db";
 import { etapeIncrementerFile, verifierAntiTriche } from "./etatPoste";
 
 export type TypePointage = "arrivee" | "pause" | "reprise" | "depart";
-export type MethodePointage = "visage" | "empreinte";
+export type MethodePointage = "visage" | "empreinte" | "badge";
 
 export const LIBELLES_POINTAGE: Record<TypePointage, string> = {
   arrivee: "Arrivée",
@@ -61,8 +61,8 @@ export async function enregistrerPointage(options: {
   if (!utilisateurId || !LIBELLES_POINTAGE[type]) {
     return { ok: false, message: "Pointage invalide." };
   }
-  if (methode !== "visage" && methode !== "empreinte") {
-    return { ok: false, message: "Méthode biométrique invalide." };
+  if (methode !== "visage" && methode !== "empreinte" && methode !== "badge") {
+    return { ok: false, message: "Méthode de pointage invalide." };
   }
 
   const antiTriche = await verifierAntiTriche();
@@ -91,6 +91,24 @@ export async function enregistrerPointage(options: {
   }
   if (employe.statut_biometrie !== "enrole") {
     return { ok: false, message: "Enrôlement biométrique obligatoire avant le premier pointage." };
+  }
+
+  /* Le badge seul n'est accepté que si LES DEUX modalités sont réellement
+     enregistrées dans la base. Le contrôle est fait ici, côté écriture, pour
+     qu'aucun écran ni aucun appel direct ne puisse le contourner. */
+  if (methode === "badge") {
+    const modalites = await query<{ type: string }>(
+      "SELECT DISTINCT type FROM biometries WHERE utilisateur_id = ?",
+      [utilisateurId],
+    );
+    const visage = modalites.some(ligne => ligne.type === "visage");
+    const empreinte = modalites.some(ligne => ligne.type === "empreinte");
+    if (!visage || !empreinte) {
+      return {
+        ok: false,
+        message: "Badge seul refusé : le visage ET l'empreinte doivent être enregistrés.",
+      };
+    }
   }
 
   const matricule = employe.matricule?.trim();

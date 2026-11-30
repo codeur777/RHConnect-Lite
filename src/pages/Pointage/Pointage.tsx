@@ -33,6 +33,7 @@ import { verifierAntiTriche } from "../../lib/etatPoste";
 import {
   enregistrerPointage,
   LIBELLES_POINTAGE,
+  type MethodePointage,
   type PointageCree,
   type TypePointage,
 } from "../../lib/pointages";
@@ -214,8 +215,18 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       }
     } else if (cible.statut_biometrie === "non_enrole" || !auMoinsUne) {
       setEtape("enrolement");
+    } else if (complet) {
+      /* Visage ET empreinte présents : le badge suffit, sans nouvelle capture. */
+      setOccupe(true);
+      try {
+        await finaliserPointage({ type: typeEnAttente, employe: cible }, "badge", etat);
+      } catch (erreur) {
+        informer(texteErreur(erreur), "erreur");
+      } finally {
+        setOccupe(false);
+      }
     } else {
-      if (!complet) signalerManque(etat, cible);
+      signalerManque(etat, cible);
       setEtape("validation");
     }
     return true;
@@ -355,7 +366,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   /** Écriture du pointage, synchronisation puis rappel de la modalité manquante. */
   async function finaliserPointage(
     attente: PointageEnAttente,
-    methode: Methode,
+    methode: MethodePointage,
     etat: Modalites,
   ): Promise<void> {
     setConsigne("Écriture du pointage…");
@@ -627,6 +638,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
         <h2 className="font-semibold text-gray-900 dark:text-white">Règles du poste</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>Première utilisation : identifiez-vous avec le badge, puis enrôlez le visage ou l'empreinte avec le code remis en main propre.</li>
+          <li>Le badge seul valide le pointage uniquement si le visage ET l'empreinte sont enregistrés ; sinon une vérification biométrique reste obligatoire.</li>
           <li>Les méthodes non enregistrées retournent « aucune correspondance » après comparaison réelle.</li>
           <li>Le code d'activation est à usage unique : après enrôlement, il devient invalide.</li>
           <li>Le visage utilise trois poses et des descripteurs chiffrés : aucune photo n'est conservée.</li>

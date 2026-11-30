@@ -243,7 +243,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       tropEnAvant ||
       dateMaxEnAvant ||
       !["arrivee", "pause", "reprise", "depart"].includes(pointage.type) ||
-      !["visage", "empreinte"].includes(pointage.methode) ||
+      !["visage", "empreinte", "badge"].includes(pointage.methode) ||
       typeof pointage.identite !== "string" ||
       pointage.identite.length > 300 ||
       typeof pointage.statut !== "string" ||

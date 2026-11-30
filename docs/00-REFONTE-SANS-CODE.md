@@ -19,6 +19,19 @@ L'employé est créé avec son nom, son e-mail et son poste, **sans mot de passe
 il pointe avec le QR de son badge et son code d'activation remis en main propre.
 Seul le compte Admin possède un mot de passe et peut ouvrir une session.
 
+## Pointage par badge seul
+
+Le badge peut valider directement une présence **uniquement si le visage ET
+l'empreinte sont tous les deux enregistrés** sur ce poste. Tant qu'une seule
+modalité (ou aucune) existe, une vérification biométrique réelle reste
+obligatoire, ou l'enrôlement est proposé pour la première fois.
+
+La règle est appliquée dans `enregistrerPointage()` (base locale) avant toute
+écriture, et le serveur accepte `methode = "badge"` dans les pointages
+synchronisés. Le mode utilisé est conservé dans la colonne « Méthode » du Sheet
+et de l'export XLSX (`Badge`), afin que l'Admin puisse identifier les pointages
+faits sans vérification biométrique au moment du pointage.
+
 ## Plusieurs clients sur une seule API
 
 Une seule VM Oracle peut servir plusieurs clients. Chaque poste génère

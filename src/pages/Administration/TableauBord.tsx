@@ -89,8 +89,8 @@ export default function TableauBord() {
 
   const optionsMethodes: ApexOptions = useMemo(
     () => ({
-      labels: ["Visage", "Empreinte"],
-      colors: ["#4f46e5", "#0ea5e9"],
+      labels: ["Visage", "Empreinte", "Badge"],
+      colors: ["#4f46e5", "#0ea5e9", "#f59e0b"],
       legend: { position: "bottom" },
       dataLabels: { enabled: true, formatter: valeur => `${Math.round(Number(valeur))} %` },
       plotOptions: { pie: { donut: { labels: { show: true } } } },
@@ -100,7 +100,11 @@ export default function TableauBord() {
   );
 
   const seriesMethodes = useMemo(
-    () => [metriques?.methodes.visage ?? 0, metriques?.methodes.empreinte ?? 0],
+    () => [
+      metriques?.methodes.visage ?? 0,
+      metriques?.methodes.empreinte ?? 0,
+      metriques?.methodes.badge ?? 0,
+    ],
     [metriques],
   );
 
@@ -181,8 +185,8 @@ export default function TableauBord() {
         />
         <Carte
           titre="Méthodes utilisées"
-          valeur={`${metriques?.methodes.visage ?? 0} / ${metriques?.methodes.empreinte ?? 0}`}
-          detail="Visage / empreinte sur la période"
+          valeur={`${metriques?.methodes.visage ?? 0} / ${metriques?.methodes.empreinte ?? 0} / ${metriques?.methodes.badge ?? 0}`}
+          detail="Visage / empreinte / badge sur la période"
           accent="text-gray-900 dark:text-white"
         />
       </div>

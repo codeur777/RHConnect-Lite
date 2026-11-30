@@ -73,7 +73,9 @@ async function lirePointages(): Promise<LigneExport[]> {
         ? "Visage"
         : pointage.methode === "empreinte"
           ? "Empreinte"
-          : String(pointage.methode || ""),
+          : pointage.methode === "badge"
+            ? "Badge"
+            : String(pointage.methode || ""),
     Identité: String(pointage.identite || ""),
     Statut: statutMetier(String(pointage.type || "")),
     ID: String(pointage.id || ""),

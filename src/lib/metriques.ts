@@ -61,7 +61,7 @@ export interface Metriques {
   totalPointages: number;
   ponctualite: number;
   series: SerieJour[];
-  methodes: { visage: number; empreinte: number };
+  methodes: { visage: number; empreinte: number; badge: number };
   retards: Retard[];
 }
 
@@ -190,7 +190,7 @@ export async function chargerMetriques(periode: Periode): Promise<Metriques> {
     }
   }
 
-  const methodes = { visage: 0, empreinte: 0 };
+  const methodes = { visage: 0, empreinte: 0, badge: 0 };
   const retards: Retard[] = [];
   let presentations = 0;
   let enRetard = 0;
@@ -211,7 +211,11 @@ export async function chargerMetriques(periode: Periode): Promise<Metriques> {
       else if (ligne.type === "depart") series[position].departs += 1;
     }
 
-    if (ligne.methode === "visage" || ligne.methode === "empreinte") {
+    if (
+      ligne.methode === "visage" ||
+      ligne.methode === "empreinte" ||
+      ligne.methode === "badge"
+    ) {
       methodes[ligne.methode] += 1;
     }
 
