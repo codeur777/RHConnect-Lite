@@ -43,7 +43,7 @@ Caddy (:80 HTTP-01, :443 HTTPS, certificat Let's Encrypt automatique)
 systemd rhconnect-api → /usr/bin/node server/server.js (User=rhconnect)
         ▼
 /srv/rhconnect/server/data/registre.db
-/srv/rhconnect/server/data/google-service-account.json  (0600, hors git)
+/srv/rhconnect/server/data/comptes-service/*.json       (0600, hors git, 1 par client)
         ▼
 Sauvegarde quotidienne → /var/backups/rhconnect (rétention 14 jours)
 ```
@@ -166,25 +166,35 @@ sudo bash /srv/rhconnect/deploy/oracle/installer.sh pointage.203.0.113.10.sslip.
 
 ---
 
-## 5. Déposer le secret Google sur la VM
+## 5. Déposer les secrets Google sur la VM
 
-Le fichier `server/data/google-service-account.json` ne passe **jamais** par Git
-ni par le workflow. À faire une seule fois après le premier déploiement.
+Les clés JSON des comptes de service ne passent **jamais** par Git ni par le
+workflow. Chaque client ayant son propre compte, on dépose **une clé par client**
+dans `server/data/comptes-service/` (l'ancienne clé unique
+`server/data/google-service-account.json` reste acceptée si vous migruez
+progressivement).
 
-Depuis le poste Windows (remplacer le chemin source, l'utilisateur et l'IP) :
+Génération des comptes et des clés (sur une machine avec `gcloud`) :
+
+```bash
+PROJECT_ID=noted-tempo-466021-j0 PREFIXE=rhcl \
+  ./deploy/google/creer-comptes-service.sh 100
+```
+
+Depuis le poste Windows (remplacer l'utilisateur et l'IP) :
 
 ```powershell
-scp "C:\Secrets\google-service-account.json" ubuntu@203.0.113.10:/tmp/google-service-account.json
-ssh ubuntu@203.0.113.10 "sudo install -d -m 0700 /srv/rhconnect/server/data; sudo install -m 0600 -o rhconnect -g rhconnect /tmp/google-service-account.json /srv/rhconnect/server/data/google-service-account.json; sudo rm -f /tmp/google-service-account.json; sudo systemctl restart rhconnect-api"
+scp "C:\Secrets\comptes-service\*.json" ubuntu@203.0.113.10:/tmp/
+ssh ubuntu@203.0.113.10 "sudo install -d -m 0700 -o rhconnect -g rhconnect /srv/rhconnect/server/data/comptes-service; sudo install -m 0600 -o rhconnect -g rhconnect /tmp/*.json /srv/rhconnect/server/data/comptes-service/; sudo rm -f /tmp/*.json; sudo systemctl restart rhconnect-api"
 ```
 
 Vérification sur la VM :
 
 ```bash
-ls -l /srv/rhconnect/server/data/
-# google-service-account.json  -rw------- rhconnect rhconnect
-stat -c '%a %U:%G %n' /srv/rhconnect/server/data
-# 700 rhconnect:rhconnect /srv/rhconnect/server/data
+ls -l /srv/rhconnect/server/data/comptes-service/
+# rhcl-01.json  -rw------- rhconnect rhconnect
+stat -c '%a %U:%G %n' /srv/rhconnect/server/data/comptes-service
+# 700 rhconnect:rhconnect /srv/rhconnect/server/data/comptes-service
 
 sudo systemctl status rhconnect-api --no-pager
 sudo journalctl -u rhconnect-api -n 50 --no-pager
@@ -263,7 +273,7 @@ uniquement ces cinq routes, sans paramètre d'identification ajouté.
 
 `installer.sh` installe `/usr/local/sbin/rhconnect-backup` et un timer systemd
 quotidien. La sauvegarde utilise `sqlite3 .backup` (cohérent même en mode WAL) et
-inclut le JSON du compte de service. Rétention : 14 jours.
+inclut les clés JSON des comptes de service. Rétention : 14 jours.
 
 ```bash
 sudo systemctl status rhconnect-backup.timer --no-pager
@@ -351,7 +361,7 @@ temporairement le service worker.
 | `/configurer` donne 404 | Fallback React absent | Vérifier `try_files {path} /index.html` dans le `handle` statique |
 | `502` sur `/api/*` | API arrêtée ou mauvais port | `sudo systemctl status rhconnect-api`, `journalctl -u rhconnect-api -n 50` |
 | Caddy ne obtient pas de certificat | DNS non propagé ou port 80 fermé | Vérifier `dig +short <HOST>`, règle ingress 80 et `sudo ufw status` |
-| Test de classeur en échec | JSON Google absent / permissions | Vérifier `ls -l server/data/google-service-account.json` et le partage du Sheet |
+| Test de classeur en échec | Clé Google absente / permissions | Vérifier `ls -l server/data/comptes-service/`, l'e-mail affiché par le Wizard et le partage du Sheet en Éditeur |
 | `npm ci` échoue sur la VM | `package-lock.json` absent ou obsolète | Redéployer depuis le workflow ou régénérer le lock localement puis `git push` |
 | Service API ne démarre pas | Chemin Node erroné ou droits | `systemctl cat rhconnect-api`, `stat -c '%U:%G %a' /srv/rhconnect/server/data` |
 

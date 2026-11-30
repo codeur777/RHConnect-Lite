@@ -38,6 +38,29 @@ Plusieurs postes d'un même client peuvent viser le même classeur : il suffit
 d'indiquer le même lien et le même onglet sur chaque poste. Le serveur accepte
 plusieurs jetons distincts pointant vers un même Sheet.
 
+## Un compte de service Google par client
+
+L'isolation des données dans l'application vient du jeton d'installation. Pour
+aussi limiter l'accès Google lui-même, chaque classeur est associé à **son propre
+compte de service** :
+
+- les clés JSON sont déposées dans `server/data/comptes-service/` sur le serveur
+  (jamais dans le navigateur, jamais dans Git) ;
+- le serveur attribue un compte à chaque classeur et conserve cette affectation
+  dans la table `affectations_comptes` : elle ne change plus, même si on ajoute
+  des comptes ensuite ;
+- `GET /api/config/public?spreadsheet_id=…` renvoie l'e-mail à partager pour CE
+  classeur ; le Wizard l'affiche dès que le lien est saisi, sans demande
+  d'identifiant client ;
+- le test d'écriture, l'écriture des pointages et la Synthèse utilisent tous la
+  clé du compte attribué à ce classeur ;
+- la clé historique `google-service-account.json` reste acceptée : une
+  installation existante continue de fonctionner sans migrer son classeur.
+
+`deploy/google/creer-comptes-service.sh` crée les comptes et leurs clés en une
+seule commande (idempotent). Attention au quota Google par défaut de 100 comptes
+de service par projet.
+
 ## API (code-free)
 
 Sauf `/api/sante` et `/api/config/public`, ces endpoints exigent l'en-tête
@@ -48,7 +71,7 @@ Sauf `/api/sante` et `/api/config/public`, ces endpoints exigent l'en-tête
 | Endpoint | Rôle |
 |---|---|
 | `GET /api/sante` | santé du proxy |
-| `GET /api/config/public` | compte de service, colonnes A:H et colonnes Synthèse |
+| `GET /api/config/public` | compte de service (celui du classeur si `?spreadsheet_id=` est fourni), colonnes A:H et colonnes Synthèse |
 | `POST /api/sheets/test` | test d'écriture réel puis suppression de la ligne d'essai ; enregistre le classeur de cette installation |
 | `GET /api/sheets/connexion` | ping sans écriture de ligne |
 | `POST /api/pointages` | écriture des pointages en file, déduplication par ID |
@@ -66,9 +89,11 @@ Le journal reste en 8 colonnes A:H :
 La colonne B n'est plus `Code client` mais `Poste`. L'onglet `Synthèse` garde
 ses 16 colonnes avec heures, méthodes, retards et case rouge.
 
-La clé JSON du compte de service reste côté serveur dans
-`server/data/google-service-account.json` (ou `GOOGLE_SERVICE_ACCOUNT_KEY`).
-Le navigateur ne reçoit jamais cette clé.
+Les clés JSON des comptes de service restent côté serveur dans
+`server/data/comptes-service/` (ou, pour l'ancienne installation, dans
+`server/data/google-service-account.json` / `GOOGLE_SERVICE_ACCOUNT_KEY`).
+Le navigateur ne reçoit jamais une clé, seulement l'adresse e-mail publique du
+compte à partager.
 
 ## Badges QR
 

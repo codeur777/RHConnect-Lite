@@ -14,18 +14,23 @@ Le navigateur **ne parle jamais directement à Google** et ne choisit pas le cla
 PWA → /api/pointages (notre serveur) → API Google Sheets (compte de service)
 ```
 
-La clé JSON du compte de service reste dans `server/data/google-service-account.json` (ou `GOOGLE_SERVICE_ACCOUNT_KEY`). Chaque poste possède un jeton d'installation automatique, envoyé dans l'en-tête `X-RHConnect-Installation`. Le classeur et l'onglet sont enregistrés côté serveur lors de `POST /api/sheets/test` (table `installations`) et rattachés à ce jeton : la PWA ne peut pas modifier la cible d'un autre client. Le même compte de service peut écrire dans les classeurs de plusieurs clients ; c'est la table `installations` qui garantit l'isolement.
+Les clés JSON des comptes de service restent dans `server/data/comptes-service/` (l'ancienne clé `server/data/google-service-account.json` ou `GOOGLE_SERVICE_ACCOUNT_KEY` reste acceptée). Chaque poste possède un jeton d'installation automatique, envoyé dans l'en-tête `X-RHConnect-Installation`. Le classeur et l'onglet sont enregistrés côté serveur lors de `POST /api/sheets/test` (table `installations`) et rattachés à ce jeton : la PWA ne peut pas modifier la cible d'un autre client. Chaque classeur utilise en plus **son propre compte de service**, attribué une fois pour toutes dans la table `affectations_comptes` : la fuite d'une clé n'expose qu'un seul client.
 
 ---
 
 ## 2. Préparation côté Google
 
-1. Créer un projet Google Cloud.
-2. Acter l'API **Google Sheets API**.
-3. Créer un **compte de service** → générer une clé JSON.
-4. Copier le JSON dans `server/data/google-service-account.json` sur le serveur (hors `dist/`, hors dépôt, permissions 0600).
-5. Créer le classeur du client avec un onglet, par exemple `Pointages`.
-6. **Partager le classeur en écriture** avec l'e-mail du compte de service (`...@....iam.gserviceaccount.com`). Sans cela : HTTP 403 `sheet_inaccessible`.
+1. Créer un projet Google Cloud et acter l'API **Google Sheets API**.
+2. Créer **un compte de service par client** avec
+   `deploy/google/creer-comptes-service.sh` (voir ci-dessous), ou manuellement
+   dans la Console. Le quota par défaut est de 100 comptes par projet.
+3. Copier les clés JSON dans `server/data/comptes-service/` sur le serveur
+   (hors `dist/`, hors dépôt, permissions 0600, propriétaire `www-data`).
+4. Créer le classeur du client avec un onglet, par exemple `Pointages`.
+5. Dans `/configurer`, saisir le lien du classeur : le Wizard affiche
+   automatiquement l'e-mail du compte attribué à CE classeur.
+6. **Partager le classeur en Éditeur** avec cet e-mail
+   (`...@....iam.gserviceaccount.com`). Sans cela : HTTP 403 `sheet_inaccessible`.
 7. Récupérer l'ID dans l'URL :
 
    ```text
@@ -33,7 +38,18 @@ La clé JSON du compte de service reste dans `server/data/google-service-account
                                             └────────┘
    ```
 
-Le wizard RHConnect Lite demande : ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Aucun code client n'est demandé. Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration **de ce poste**. Pour partager un même classeur entre plusieurs postes d'un client, saisir le même lien et le même onglet sur chaque poste : plusieurs jetons peuvent viser le même Sheet.
+Le wizard RHConnect Lite demande : ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Aucun code client n'est demandé. Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration **de ce poste**. Pour partager un même classeur entre plusieurs postes d'un client, saisir le même lien et le même onglet sur chaque poste : plusieurs jetons peuvent viser le même Sheet et reçoivent le même compte de service.
+
+```bash
+# Sur une machine avec gcloud et les droits Service Account Admin / Key Admin :
+PROJECT_ID=noted-tempo-466021-j0 PREFIXE=rhcl \
+  ./deploy/google/creer-comptes-service.sh 100
+```
+
+Le script est idempotent. Il crée les comptes `rhcl-01@…`, `rhcl-02@…`, etc. et
+leurs clés dans `server/data/comptes-service/`. Copier ensuite les clés sur la
+VM, puis redémarrer l'API. **Ne jamais retirer une clé déjà attribuée** : le
+client perdrait l'accès à son classeur.
 
 ---
 
@@ -89,7 +105,7 @@ Sauf `/api/sante` et `/api/config/public`, toutes les routes exigent l'en-tête
 
 | Route | Description |
 |---|---|
-| `GET /api/config/public` | e-mail du compte de service, colonnes, `mode_test` |
+| `GET /api/config/public` | e-mail du compte de service (ajouter `?spreadsheet_id=…` pour obtenir celui du classeur), colonnes, `mode_test` |
 | `POST /api/sheets/test` | test d'écriture + enregistrement du classeur de cette installation |
 | `GET /api/sheets/connexion` | ping sans écriture de ligne |
 | `POST /api/pointages` | écriture par lot (max 100), déduplication par ID |

@@ -8,7 +8,7 @@
 # génère /etc/caddy/Caddyfile et l'unité systemd, ouvre le pare-feu et programme
 # la sauvegarde quotidienne de server/data/registre.db.
 # Il ne copie AUCUN secret : le JSON du compte de service Google reste à déposer
-# manuellement dans server/data/google-service-account.json (voir deploy/ORACLE.md).
+# manuellement dans server/data/comptes-service/ (voir deploy/ORACLE.md).
 
 set -Eeuo pipefail
 
@@ -77,6 +77,7 @@ id -u rhconnect >/dev/null 2>&1 \
 install -d -m 0750 -o rhconnect -g rhconnect "$APP_DIR"
 install -d -m 0755 -o rhconnect -g rhconnect "$APP_DIR/dist"
 install -d -m 0700 -o rhconnect -g rhconnect "$APP_DIR/server/data"
+install -d -m 0700 -o rhconnect -g rhconnect "$APP_DIR/server/data/comptes-service"
 install -d -m 0750 -o rhconnect -g rhconnect "$APP_DIR/.npm-cache"
 
 # Le code applicatif est déjà présent (workflow ou copie manuelle) : on prend
@@ -113,7 +114,7 @@ ufw --force enable >/dev/null
 log "7/7 — Sauvegarde quotidienne de registre.db"
 cat > /usr/local/sbin/rhconnect-backup <<'BACKUP'
 #!/usr/bin/env bash
-# Sauvegarde cohérente de SQLite (WAL inclus) + du secret du compte de service.
+# Sauvegarde cohérente de SQLite (WAL inclus) + des clés des comptes de service.
 set -Eeuo pipefail
 APP_DIR=/srv/rhconnect
 SRC="$APP_DIR/server/data"
@@ -129,6 +130,11 @@ if [[ -f "$SRC/registre.db" ]]; then
     if [[ -f "$SRC/google-service-account.json" ]]; then
         install -m 0600 "$SRC/google-service-account.json" "$TMP/google-service-account.json"
     fi
+    if [[ -d "$SRC/comptes-service" ]]; then
+        cp -a "$SRC/comptes-service" "$TMP/comptes-service"
+        chmod 0700 "$TMP/comptes-service"
+        chmod 0600 "$TMP"/comptes-service/*.json 2>/dev/null || true
+    fi
     tar -czf "$DEST/rhconnect-$JOUR.tar.gz" -C "$TMP" .
     chmod 0600 "$DEST/rhconnect-$JOUR.tar.gz"
 fi
@@ -140,7 +146,7 @@ chmod 0750 /usr/local/sbin/rhconnect-backup
 
 cat > /etc/systemd/system/rhconnect-backup.service <<'SERVICE'
 [Unit]
-Description=Sauvegarde RHConnect Lite (registre.db + secret Google)
+Description=Sauvegarde RHConnect Lite (registre.db + clés Google)
 
 [Service]
 Type=oneshot
@@ -169,5 +175,5 @@ systemctl enable --now rhconnect-backup.timer
 log "Terminé"
 printf 'URL publique      : https://%s\n' "$DOMAIN"
 printf 'API locale        : curl -fsS http://127.0.0.1:8787/api/config/public\n'
-printf 'Secret à déposer  : %s/server/data/google-service-account.json (0600, rhconnect:rhconnect)\n' "$APP_DIR"
+printf 'Secrets à déposer : %s/server/data/comptes-service/*.json (0600, rhconnect:rhconnect)\n' "$APP_DIR"
 printf 'Sauvegardes       : /var/backups/rhconnect (quotidien, rétention 14 jours)\n'

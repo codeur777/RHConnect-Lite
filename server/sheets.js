@@ -12,15 +12,16 @@
  * Google. Il ne doit jamais être signalé comme « synchronisé » au navigateur.
  */
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { dirname } from "node:path";
 import { GoogleAuth } from "google-auth-library";
-import { journaliser } from "./store.js";
+import { attribuerCompte, journaliser, lireAffectationCompte } from "./store.js";
 
 const DOSSIER_DONNEES = join(dirname(fileURLToPath(import.meta.url)), "data");
-const CHEMIN_CLE = process.env.GOOGLE_SERVICE_ACCOUNT_KEY || join(DOSSIER_DONNEES, "google-service-account.json");
+const DOSSIER_COMPTES = join(DOSSIER_DONNEES, "comptes-service");
+const CLE_LEGACY = process.env.GOOGLE_SERVICE_ACCOUNT_KEY || join(DOSSIER_DONNEES, "google-service-account.json");
 const PORTEE = "https://www.googleapis.com/auth/spreadsheets";
 const API_SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
@@ -73,24 +74,83 @@ export function modeTestLocal() {
   return process.env.RHCL_SHEETS_TEST === "1";
 }
 
-/** Adresse e-mail du compte de service (information publique, sans secret). */
-export function compteService() {
-  if (!existsSync(CHEMIN_CLE)) return "non_configure";
+function emailDeLaCle(chemin) {
   try {
-    return JSON.parse(readFileSync(CHEMIN_CLE, "utf8")).client_email || "non_configure";
+    const email = JSON.parse(readFileSync(chemin, "utf8").replace(/^\uFEFF/, "")).client_email;
+    return typeof email === "string" && email.includes("@") ? email : null;
   } catch {
-    return "non_configure";
+    return null;
   }
 }
 
-function clientGoogle() {
-  if (!existsSync(CHEMIN_CLE)) {
+/**
+ * Toutes les clés de comptes de service présentes sur le serveur. La clé
+ * historique `google-service-account.json` reste acceptée, sans doublon.
+ */
+export function listerComptesService() {
+  const comptes = [];
+  if (existsSync(DOSSIER_COMPTES)) {
+    for (const nom of readdirSync(DOSSIER_COMPTES).sort()) {
+      if (!nom.endsWith(".json")) continue;
+      const chemin = join(DOSSIER_COMPTES, nom);
+      const email = emailDeLaCle(chemin);
+      if (email) comptes.push({ fichier: chemin, nom, email });
+    }
+  }
+  if (existsSync(CLE_LEGACY)) {
+    const email = emailDeLaCle(CLE_LEGACY);
+    if (email && !comptes.some(compte => compte.email === email)) {
+      comptes.push({ fichier: CLE_LEGACY, nom: "google-service-account.json", email });
+    }
+  }
+  return comptes;
+}
+
+/** Identifiant Google Sheet valide : évite de créer des affectations parasites. */
+function identifiantValide(spreadsheetId) {
+  return typeof spreadsheetId === "string" && /^[A-Za-z0-9_-]{10,150}$/.test(spreadsheetId);
+}
+
+/** Adresse affichée avant qu'un classeur soit connu (information non secrète). */
+export function compteServiceParDefaut() {
+  if (modeTestLocal()) return "test-local";
+  return listerComptesService()[0]?.email || "non_configure";
+}
+
+/** Adresse à partager en Éditeur pour CE classeur (information non secrète). */
+export function compteServicePour(spreadsheetId) {
+  if (modeTestLocal()) return "test-local";
+  if (!identifiantValide(spreadsheetId)) return "non_configure";
+  return attribuerCompte(spreadsheetId, listerComptesService())?.email || "non_configure";
+}
+
+const authentifications = new Map();
+
+/** Client Google correspondant au compte de service attribué à ce classeur. */
+async function obtenirClient(spreadsheetId) {
+  const comptes = listerComptesService();
+  let affectation = identifiantValide(spreadsheetId) ? lireAffectationCompte(spreadsheetId) : null;
+  if (!affectation && identifiantValide(spreadsheetId)) {
+    attribuerCompte(spreadsheetId, comptes);
+    affectation = lireAffectationCompte(spreadsheetId);
+  }
+  if (!affectation) {
     throw new Error(
-      "Clé de compte de service absente : déposer le JSON dans server/data/google-service-account.json " +
-        "ou définir GOOGLE_SERVICE_ACCOUNT_KEY.",
+      "Aucun compte de service disponible : déposer les clés JSON dans server/data/comptes-service/ " +
+        "(ou server/data/google-service-account.json).",
     );
   }
-  return new GoogleAuth({ keyFile: CHEMIN_CLE, scopes: [PORTEE] });
+  const compte = comptes.find(element => element.fichier === affectation.fichier);
+  if (!compte) {
+    throw new Error(`La clé du compte de service ${affectation.email} est introuvable sur le serveur.`);
+  }
+  if (!authentifications.has(affectation.fichier)) {
+    authentifications.set(
+      affectation.fichier,
+      new GoogleAuth({ keyFile: affectation.fichier, scopes: [PORTEE] }),
+    );
+  }
+  return { client: await authentifications.get(affectation.fichier).getClient(), email: affectation.email };
 }
 
 /** Empêche l'interprétation des valeurs comme formules Google Sheets. */
@@ -132,7 +192,7 @@ export async function testerClasseur({ spreadsheetId, sheetName }) {
     return { ok: true, mode: "test-local", ligne_test: 1, compte_service: "test-local" };
   }
 
-  const client = await clientGoogle().getClient();
+  const { client, email } = await obtenirClient(spreadsheetId);
   const sheetId = await obtenirOnglet(client, spreadsheetId, sheetName);
 
   const maintenant = new Date().toISOString();
@@ -175,8 +235,8 @@ export async function testerClasseur({ spreadsheetId, sheetName }) {
     },
   });
 
-  journaliser("sheets_test_ok", spreadsheetId, `${sheetName} · ligne ${ligne} supprimée`);
-  return { ok: true, mode: "google", ligne_test: ligne, compte_service: compteService() };
+  journaliser("sheets_test_ok", spreadsheetId, `${sheetName} · ligne ${ligne} supprimée · ${email}`);
+  return { ok: true, mode: "google", ligne_test: ligne, compte_service: email };
 }
 
 /** Clé de regroupement d'une ligne de synthèse : un employé, un jour. */
@@ -457,7 +517,7 @@ export async function ecrireLignes({ spreadsheetId, sheetName, lignes, ids = [],
     };
   }
 
-  const client = await clientGoogle().getClient();
+  const { client } = await obtenirClient(spreadsheetId);
   await obtenirOnglet(client, spreadsheetId, sheetName);
   const valeurs = lignes.map(ligne => ligne.map(sansFormule));
 

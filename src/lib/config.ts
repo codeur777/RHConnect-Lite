@@ -32,8 +32,11 @@ export function extraireSpreadsheetId(valeur: string): string {
 }
 
 /** Informations non secrètes destinées à l'assistant de configuration. */
-export async function lireConfigPublique(): Promise<CompteServicePublic> {
-  const reponse = await fetch("/api/config/public", { cache: "no-store" });
+export async function lireConfigPublique(spreadsheetId = ""): Promise<CompteServicePublic> {
+  const url = spreadsheetId
+    ? `/api/config/public?spreadsheet_id=${encodeURIComponent(spreadsheetId)}`
+    : "/api/config/public";
+  const reponse = await fetch(url, { cache: "no-store" });
   if (!reponse.ok) throw new Error("Impossible de lire la configuration publique.");
   return (await reponse.json()) as CompteServicePublic;
 }

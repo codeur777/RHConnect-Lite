@@ -72,6 +72,15 @@ db.exec(`
     installation_hash TEXT NOT NULL DEFAULT ''
   );
 
+  /* Un compte de service Google par classeur : l'affectation est stable dans
+     le temps, même si on ajoute ensuite d'autres comptes au serveur. */
+  CREATE TABLE IF NOT EXISTS affectations_comptes (
+    spreadsheet_id TEXT PRIMARY KEY,
+    fichier        TEXT NOT NULL,
+    email          TEXT NOT NULL,
+    cree_le        TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS journal (
     id     TEXT PRIMARY KEY,
     action TEXT NOT NULL,
@@ -358,6 +367,48 @@ export function listerPointagesRecus(jetonHash, limite = 5000) {
         LIMIT ?`,
     )
     .all(jetonHash, limite);
+}
+
+/** Compte de service déjà attribué à ce classeur, ou null. */
+export function lireAffectationCompte(spreadsheetId) {
+  return (
+    db
+      .prepare("SELECT spreadsheet_id, fichier, email, cree_le FROM affectations_comptes WHERE spreadsheet_id = ?")
+      .get(spreadsheetId) ?? null
+  );
+}
+
+/** Nombre de classeurs déjà confiés à chaque fichier de clé. */
+export function compterAffectationsParFichier() {
+  const lignes = db.prepare("SELECT fichier, COUNT(*) AS n FROM affectations_comptes GROUP BY fichier").all();
+  return new Map(lignes.map(ligne => [ligne.fichier, Number(ligne.n)]));
+}
+
+/**
+ * Attribue un compte de service à un classeur, une seule fois. Le choix est le
+ * compte le moins utilisé ; l'affectation n'est jamais modifiée ensuite, pour
+ * que le client n'ait pas à repartager son classeur lors de l'ajout d'un compte.
+ */
+export function attribuerCompte(spreadsheetId, comptes) {
+  const existante = lireAffectationCompte(spreadsheetId);
+  if (existante) return existante;
+  if (!comptes.length) return null;
+
+  const comptages = compterAffectationsParFichier();
+  const choisi = comptes.reduce((meilleur, compte) =>
+    (comptages.get(compte.fichier) || 0) < (comptages.get(meilleur.fichier) || 0) ? compte : meilleur,
+  );
+
+  db.prepare(
+    `INSERT OR IGNORE INTO affectations_comptes (spreadsheet_id, fichier, email, cree_le)
+     VALUES (?, ?, ?, ?)`,
+  ).run(spreadsheetId, choisi.fichier, choisi.email, new Date().toISOString());
+  journaliser(
+    "compte_service_attribue",
+    spreadsheetId,
+    `${choisi.email} · fichier=${choisi.fichier}`,
+  );
+  return lireAffectationCompte(spreadsheetId);
 }
 
 export function journaliser(action, cible = "", detail = "") {

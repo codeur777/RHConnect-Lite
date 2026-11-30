@@ -100,19 +100,33 @@ export default function Wizard() {
   });
   const [occupe, setOccupe] = useState(false);
 
+  const spreadsheetId = extraireSpreadsheetId(lienSheet);
+
   useEffect(() => {
     estInstalle()
       .then(setDejaInstalle)
       .catch(() => setDejaInstalle(false));
-    lireConfigPublique()
-      .then(setConfigPublic)
-      .catch(() => toast.erreur("Serveur injoignable : configuration impossible."));
-  }, [toast]);
+  }, []);
+
+  /* Le compte de service à partager dépend du classeur saisi : le serveur
+     attribue le compte du client sans que l'utilisateur n'ait rien à choisir. */
+  useEffect(() => {
+    let actif = true;
+    lireConfigPublique(spreadsheetId)
+      .then(configuration => {
+        if (actif) setConfigPublic(configuration);
+      })
+      .catch(() => {
+        if (actif) toast.erreur("Serveur injoignable : configuration impossible.");
+      });
+    return () => {
+      actif = false;
+    };
+  }, [spreadsheetId, toast]);
 
   const validerClasseur = async () => {
     setOccupe(true);
     try {
-      const spreadsheetId = extraireSpreadsheetId(lienSheet);
       if (!spreadsheetId) {
         toast.erreur("Lien ou identifiant du Google Sheet invalide.");
         return;
@@ -255,10 +269,22 @@ export default function Wizard() {
           <section className="space-y-5">
             <h2 className="text-lg font-semibold">Étape 1 — Google Sheet</h2>
             <div className="rounded-lg bg-blue-50 p-4 text-xs text-blue-900 dark:bg-blue-950 dark:text-blue-200">
-              Partagez le classeur en <strong>Éditeur</strong> avec le compte de service :
+              Partagez ce classeur en <strong>Éditeur</strong> avec le compte de service qui lui est
+              attribué :
               <code className="mt-1 block break-all font-mono">
-                {configPublic?.compte_service || "lecture en cours…"}
+                {spreadsheetId
+                  ? configPublic?.compte_service || "lecture en cours…"
+                  : "saisissez d'abord le lien du classeur ci-dessous"}
               </code>
+              <span className="mt-1 block">
+                Chaque classeur dispose de son propre compte : l'adresse ci-dessus est mise à jour
+                automatiquement dès que le lien est saisi.
+              </span>
+              {configPublic?.compte_service === "non_configure" && (
+                <span className="mt-2 block font-medium text-red-700 dark:text-red-300">
+                  Aucun compte de service n'est installé sur le serveur.
+                </span>
+              )}
               {configPublic?.mode_test && (
                 <span className="mt-2 block rounded-lg bg-red-100 p-2 font-medium text-red-800 dark:bg-red-950 dark:text-red-200">
                   <AlertIcon className="mr-1 inline size-4" aria-hidden="true" />

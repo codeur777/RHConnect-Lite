@@ -27,7 +27,8 @@ import {
 import {
   COLONNES,
   COLONNES_SYNTHESE,
-  compteService,
+  compteServiceParDefaut,
+  compteServicePour,
   ecrireLignes,
   modeTestLocal,
   sansFormule,
@@ -126,9 +127,12 @@ app.get("/api/sante", (_requete, reponse) => {
 });
 
 /** Informations non secrètes nécessaires à la configuration du classeur. */
-app.get("/api/config/public", (_requete, reponse) => {
+app.get("/api/config/public", (requete, reponse) => {
+  /* Avec un identifiant de classeur, on renvoie le compte de service QUI LUI EST
+     attribué ; sans identifiant, on garde la réponse historique (premier compte). */
+  const spreadsheetId = String(requete.query.spreadsheet_id || "").trim();
   reponse.json({
-    compte_service: compteService(),
+    compte_service: spreadsheetId ? compteServicePour(spreadsheetId) : compteServiceParDefaut(),
     colonnes: COLONNES,
     colonnes_synthese: COLONNES_SYNTHESE,
     mode_test: modeTestLocal(),
