@@ -3,6 +3,7 @@
 import { genererMatricule } from "./crypto";
 import { lireMeta, query, type EtapeTransaction } from "./db";
 import { etapeMeta, etapesEtatInitial } from "./etatPoste";
+import { enTetesInstallation } from "./installation";
 
 export type TypeAppareil = "mobile" | "pc" | "pc-empreinte";
 
@@ -44,7 +45,7 @@ export async function testerClasseur(
   try {
     const reponse = await fetch("/api/sheets/test", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(await enTetesInstallation()) },
       body: JSON.stringify({
         spreadsheet_id: classeur.spreadsheetId,
         sheet_name: classeur.sheetName,

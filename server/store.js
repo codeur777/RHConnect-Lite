@@ -1,13 +1,17 @@
 /**
  * Stockage serveur code-free (SQLite, node:sqlite).
  *
- * Une seule configuration Google Sheet par instance : elle est enregistrée
- * après un test d'écriture réel. Il n'existe ni code client, ni licence, ni
- * registre de clients. Les pointages reçus sont dédupliqués par ID.
+ * Une API peut servir plusieurs clients : chaque poste possède un jeton
+ * d'installation généré localement et automatiquement. Le serveur ne stocke que
+ * l'empreinte SHA-256 de ce jeton, associée au classeur Google Sheet choisi par
+ * ce poste. Aucun code client n'est saisi, ni conservé.
+ *
+ * Les pointages sont dédupliqués par ID et filtrés par installation, afin
+ * qu'un client ne voie jamais les données d'un autre.
  */
 
 import { DatabaseSync } from "node:sqlite";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -20,6 +24,8 @@ export const db = new DatabaseSync(join(DOSSIER_DONNEES, "registre.db"));
 db.exec(`
   PRAGMA journal_mode = WAL;
 
+  /* Configuration historique mono-poste : conservée uniquement pour permettre
+     à la première installation connue de récupérer son classeur existant. */
   CREATE TABLE IF NOT EXISTS configuration (
     id             INTEGER PRIMARY KEY CHECK (id = 1),
     spreadsheet_id TEXT NOT NULL,
@@ -30,27 +36,40 @@ db.exec(`
     maj_le         TEXT NOT NULL
   );
 
-  CREATE TABLE IF NOT EXISTS pointages_sync (
+  CREATE TABLE IF NOT EXISTS installations (
     id             TEXT PRIMARY KEY,
-    horodatage     TEXT NOT NULL,
-    poste          TEXT NOT NULL DEFAULT '',
-    type           TEXT NOT NULL,
-    methode        TEXT NOT NULL,
-    identite       TEXT NOT NULL DEFAULT '',
-    statut         TEXT NOT NULL DEFAULT '',
-    synchronise_le TEXT NOT NULL,
-    sheet_ligne_id TEXT
+    jeton_hash     TEXT NOT NULL UNIQUE,
+    spreadsheet_id TEXT NOT NULL,
+    sheet_name     TEXT NOT NULL,
+    type_appareil  TEXT NOT NULL DEFAULT 'pc',
+    derniere_connexion_sheets TEXT,
+    cree_le        TEXT NOT NULL,
+    maj_le         TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS pointages_sync (
+    id                TEXT PRIMARY KEY,
+    horodatage        TEXT NOT NULL,
+    poste             TEXT NOT NULL DEFAULT '',
+    type              TEXT NOT NULL,
+    methode           TEXT NOT NULL,
+    identite          TEXT NOT NULL DEFAULT '',
+    statut            TEXT NOT NULL DEFAULT '',
+    synchronise_le    TEXT NOT NULL,
+    sheet_ligne_id    TEXT,
+    installation_hash TEXT NOT NULL DEFAULT ''
   );
   CREATE INDEX IF NOT EXISTS idx_pointages_sync_date
     ON pointages_sync(horodatage DESC);
 
   CREATE TABLE IF NOT EXISTS evenements_sync (
-    id          TEXT PRIMARY KEY,
-    type        TEXT NOT NULL,
-    detected_at TEXT NOT NULL,
-    sheet_statut TEXT NOT NULL DEFAULT 'en_attente',
-    sync_le     TEXT,
-    cree_le     TEXT NOT NULL
+    id                TEXT PRIMARY KEY,
+    type              TEXT NOT NULL,
+    detected_at       TEXT NOT NULL,
+    sheet_statut      TEXT NOT NULL DEFAULT 'en_attente',
+    sync_le           TEXT,
+    cree_le           TEXT NOT NULL,
+    installation_hash TEXT NOT NULL DEFAULT ''
   );
 
   CREATE TABLE IF NOT EXISTS journal (
@@ -61,6 +80,18 @@ db.exec(`
     date   TEXT NOT NULL
   );
 `);
+
+/** Ajoute les colonnes d'isolement aux bases déjà créées par la version précédente. */
+function assurerColonne(table, colonne, definition) {
+  const presentes = db.prepare(`PRAGMA table_info(${table})`).all().map(ligne => ligne.name);
+  if (!presentes.includes(colonne)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${colonne} ${definition}`);
+}
+assurerColonne("pointages_sync", "installation_hash", "TEXT NOT NULL DEFAULT ''");
+assurerColonne("evenements_sync", "installation_hash", "TEXT NOT NULL DEFAULT ''");
+db.exec(
+  `CREATE INDEX IF NOT EXISTS idx_pointages_sync_installation
+     ON pointages_sync(installation_hash, horodatage DESC)`,
+);
 
 /**
  * Migration depuis l'ancien registre à codes : on conserve le classeur déjà
@@ -135,67 +166,153 @@ function migrerDepuisRegistreCode() {
 
 migrerDepuisRegistreCode();
 
-/** Configuration Google Sheet active, sans aucun identifiant de client. */
-export function lireConfiguration() {
+/** Format d'un jeton d'installation généré par le poste (base64url de 32 octets). */
+export function jetonValide(jeton) {
+  return typeof jeton === "string" && /^[A-Za-z0-9_-]{32,128}$/.test(jeton);
+}
+
+export function hashJeton(jeton) {
+  return createHash("sha256").update(jeton).digest("hex");
+}
+
+function lireConfiguration() {
   return (
     db
       .prepare(
-        `SELECT spreadsheet_id, sheet_name, type_appareil, derniere_connexion_sheets, cree_le, maj_le
+        `SELECT spreadsheet_id, sheet_name, type_appareil, derniere_connexion_sheets
            FROM configuration WHERE id = 1`,
       )
       .get() ?? null
   );
 }
 
-/** Enregistre le classeur après un test d'écriture réussi. */
-export function configurerClasseur({ spreadsheetId, sheetName, typeAppareil, prouverConnexion = true }) {
+/** Installation associée au jeton envoyé par le poste, ou null. */
+export function lireInstallationParJeton(jeton) {
+  if (!jetonValide(jeton)) return null;
+  return (
+    db
+      .prepare(
+        `SELECT id, jeton_hash, spreadsheet_id, sheet_name, type_appareil,
+                derniere_connexion_sheets, cree_le, maj_le
+           FROM installations WHERE jeton_hash = ?`,
+      )
+      .get(hashJeton(jeton)) ?? null
+  );
+}
+
+/**
+ * Un poste déjà installé avant l'ajout du multi-client n'a pas encore de jeton.
+ * S'il est le premier à se connecter et qu'aucune installation n'existe, il
+ * récupère automatiquement le classeur historique. Aucune donnée n'est perdue.
+ */
+export function revendiquerConfigurationLegacee(jeton) {
+  if (!jetonValide(jeton)) return null;
+  const existante = lireInstallationParJeton(jeton);
+  if (existante) return existante;
+  const nombre = Number(db.prepare("SELECT COUNT(*) AS n FROM installations").get().n);
+  if (nombre > 0) return null;
+  const ancienne = lireConfiguration();
+  if (!ancienne) return null;
+
   const maintenant = new Date().toISOString();
-  const connexion = prouverConnexion ? maintenant : null;
+  const empreinte = hashJeton(jeton);
   db.prepare(
-    `INSERT INTO configuration
-       (id, spreadsheet_id, sheet_name, type_appareil, derniere_connexion_sheets, cree_le, maj_le)
-     VALUES (1, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET
+    `INSERT INTO installations
+       (id, jeton_hash, spreadsheet_id, sheet_name, type_appareil, derniere_connexion_sheets, cree_le, maj_le)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    empreinte,
+    ancienne.spreadsheet_id,
+    ancienne.sheet_name,
+    ancienne.type_appareil,
+    ancienne.derniere_connexion_sheets || maintenant,
+    maintenant,
+    maintenant,
+  );
+  /* Les pointages antérieurs au multi-client n'ont pas d'installation : ils
+     appartiennent au classeur historique, donc à la première installation qui
+     le récupère. Sans cela, son export serait vide alors que le Sheet est plein. */
+  db.prepare(`UPDATE pointages_sync SET installation_hash = ? WHERE installation_hash = ''`).run(empreinte);
+  db.prepare(`UPDATE evenements_sync SET installation_hash = ? WHERE installation_hash = ''`).run(empreinte);
+  journaliser(
+    "installation_legacy_recuperee",
+    ancienne.spreadsheet_id,
+    `jeton=${empreinte.slice(0, 12)} · onglet=${ancienne.sheet_name}`,
+  );
+  return lireInstallationParJeton(jeton);
+}
+
+/** Enregistre (ou remplace) le classeur d'une installation après test réel. */
+export function configurerInstallation(
+  jeton,
+  { spreadsheetId, sheetName, typeAppareil, prouverConnexion = true },
+) {
+  if (!jetonValide(jeton)) throw new Error("Jeton d'installation invalide.");
+  const maintenant = new Date().toISOString();
+  const empreinte = hashJeton(jeton);
+  const connexion = prouverConnexion ? maintenant : null;
+
+  db.prepare(
+    `INSERT INTO installations
+       (id, jeton_hash, spreadsheet_id, sheet_name, type_appareil, derniere_connexion_sheets, cree_le, maj_le)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(jeton_hash) DO UPDATE SET
        spreadsheet_id = excluded.spreadsheet_id,
        sheet_name = excluded.sheet_name,
        type_appareil = excluded.type_appareil,
-       derniere_connexion_sheets = COALESCE(excluded.derniere_connexion_sheets, configuration.derniere_connexion_sheets),
+       derniere_connexion_sheets =
+         COALESCE(excluded.derniere_connexion_sheets, installations.derniere_connexion_sheets),
        maj_le = excluded.maj_le`,
-  ).run(spreadsheetId, sheetName, typeAppareil, connexion, maintenant, maintenant);
+  ).run(
+    randomUUID(),
+    empreinte,
+    spreadsheetId,
+    sheetName,
+    typeAppareil,
+    connexion,
+    maintenant,
+    maintenant,
+  );
   journaliser(
     "classeur_configure",
     spreadsheetId,
-    `onglet=${sheetName} · appareil=${typeAppareil} · ecriture_prouvee=${prouverConnexion}`,
+    `jeton=${empreinte.slice(0, 12)} · onglet=${sheetName} · appareil=${typeAppareil} · ecriture_prouvee=${prouverConnexion}`,
   );
-  return lireConfiguration();
+  return lireInstallationParJeton(jeton);
 }
 
-/** Date de la dernière preuve de connexion au proxy Google Sheets. */
-export function marquerConnexionServeur() {
+/** Date de la dernière preuve de connexion Google Sheets pour cette installation. */
+export function marquerConnexionInstallation(jetonHash) {
   const maintenant = new Date().toISOString();
   db.prepare(
-    `UPDATE configuration SET derniere_connexion_sheets = ?, maj_le = ? WHERE id = 1`,
-  ).run(maintenant, maintenant);
+    `UPDATE installations SET derniere_connexion_sheets = ?, maj_le = ? WHERE jeton_hash = ?`,
+  ).run(maintenant, maintenant, jetonHash);
   return maintenant;
 }
 
-/** IDs déjà écrits dans le Sheet : la déduplication est faite côté serveur. */
-export function idsDejaSynchronises(ids) {
+/** IDs déjà écrits pour cette installation uniquement. */
+export function idsDejaSynchronises(ids, jetonHash) {
   if (!ids.length) return new Set();
-  const requete = db.prepare(`SELECT id FROM pointages_sync WHERE id IN (${ids.map(() => "?").join(",")})`);
-  return new Set(requete.all(...ids).map(ligne => ligne.id));
+  const requete = db.prepare(
+    `SELECT id FROM pointages_sync
+      WHERE installation_hash = ? AND id IN (${ids.map(() => "?").join(",")})`,
+  );
+  return new Set(requete.all(jetonHash, ...ids).map(ligne => ligne.id));
 }
 
-/** Enregistre les lignes effectivement écrites dans le Sheet, en transaction. */
-export function enregistrerPointagesRecus(lignes) {
+/** Enregistre les lignes effectivement écrites, rattachées à leur installation. */
+export function enregistrerPointagesRecus(lignes, jetonHash) {
   const insertion = db.prepare(`
     INSERT OR IGNORE INTO pointages_sync
-      (id, horodatage, poste, type, methode, identite, statut, synchronise_le, sheet_ligne_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, horodatage, poste, type, methode, identite, statut, synchronise_le,
+       sheet_ligne_id, installation_hash)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const evenement = db.prepare(`
-    INSERT OR IGNORE INTO evenements_sync (id, type, detected_at, sheet_statut, sync_le, cree_le)
-    VALUES (?, ?, ?, 'synchronise', ?, ?)
+    INSERT OR IGNORE INTO evenements_sync
+      (id, type, detected_at, sheet_statut, sync_le, cree_le, installation_hash)
+    VALUES (?, ?, ?, 'synchronise', ?, ?, ?)
   `);
   const maintenant = new Date().toISOString();
 
@@ -213,9 +330,12 @@ export function enregistrerPointagesRecus(lignes) {
         ligne.statut || "present",
         maintenant,
         ligne.sheet_ligne_id || null,
+        jetonHash,
       );
-      if (resultat.changes) ecrit += 1;
-      evenement.run(ligne.id, ligne.type, ligne.horodatage, maintenant, maintenant);
+      if (resultat.changes) {
+        ecrit += 1;
+        evenement.run(ligne.id, ligne.type, ligne.horodatage, maintenant, maintenant, jetonHash);
+      }
     }
     db.exec("COMMIT");
     return ecrit;
@@ -225,18 +345,19 @@ export function enregistrerPointagesRecus(lignes) {
   }
 }
 
-/** Lignes déjà synchronisées, au format A:H du classeur. */
-export function listerPointagesRecus(limite = 5000) {
+/** Lignes A:H de cette installation seulement. */
+export function listerPointagesRecus(jetonHash, limite = 5000) {
   return db
     .prepare(
       `SELECT horodatage AS "Horodatage", poste AS "Poste", type AS "Type",
               methode AS "Méthode", identite AS "Identité", statut AS "Statut",
               id AS "ID", synchronise_le AS "Synchronisé le"
          FROM pointages_sync
+        WHERE installation_hash = ?
         ORDER BY horodatage DESC
         LIMIT ?`,
     )
-    .all(limite);
+    .all(jetonHash, limite);
 }
 
 export function journaliser(action, cible = "", detail = "") {

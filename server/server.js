@@ -1,21 +1,27 @@
 /**
- * RHConnect Lite — API locale code-free : configuration Google Sheets et proxy
- * d'écriture. Le serveur écoute sur 127.0.0.1:8787 en développement ; en
- * production il est derrière le même domaine HTTPS que la PWA (proxy /api).
+ * RHConnect Lite — API locale multi-clients, code-free.
  *
- * Il n'existe aucun code client, aucune licence Ed25519 et aucun registre de
- * clients : le classeur cible est saisi directement dans l'assistant.
+ * Une seule instance peut servir plusieurs clients : chaque poste envoie un
+ * jeton d'installation généré automatiquement dans l'en-tête
+ * `X-RHConnect-Installation`. Le serveur ne conserve que son empreinte SHA-256
+ * et l'associe au classeur Google Sheet choisi lors de la configuration.
+ *
+ * Le serveur écoute sur 127.0.0.1:8787 en développement ; en production il est
+ * derrière le même domaine HTTPS que la PWA (proxy /api). Il n'existe aucun
+ * code client, aucune licence Ed25519 et aucun registre de clients saisi.
  */
 
 import express from "express";
 import {
-  configurerClasseur,
+  configurerInstallation,
   enregistrerPointagesRecus,
   idsDejaSynchronises,
+  jetonValide,
   journaliser,
-  lireConfiguration,
+  lireInstallationParJeton,
   listerPointagesRecus,
-  marquerConnexionServeur,
+  marquerConnexionInstallation,
+  revendiquerConfigurationLegacee,
 } from "./store.js";
 import {
   COLONNES,
@@ -28,6 +34,7 @@ import {
 } from "./sheets.js";
 
 const PORT = Number(process.env.PORT || 8787);
+const EN_TETE_JETON = "x-rhconnect-installation";
 const app = express();
 
 app.disable("x-powered-by");
@@ -66,6 +73,31 @@ function antiForceBrute(requete, reponse, suivant) {
   suivant();
 }
 
+/**
+ * Résout l'installation appelante. Le jeton n'est jamais un code saisi : il est
+ * généré par le poste et transmis en en-tête HTTPS. Les données sont ensuite
+ * lues/écrites avec `jeton_hash`, jamais avec une configuration globale.
+ */
+function installationDepuisRequete(requete, reponse) {
+  const jeton = String(requete.get(EN_TETE_JETON) || "").trim();
+  if (!jetonValide(jeton)) {
+    reponse.status(400).json({
+      erreur: "jeton_installation_invalide",
+      detail: "Ce poste doit être configuré via /configurer avant de synchroniser.",
+    });
+    return null;
+  }
+  const installation = lireInstallationParJeton(jeton) || revendiquerConfigurationLegacee(jeton);
+  if (!installation) {
+    reponse.status(403).json({
+      erreur: "installation_non_configuree",
+      detail: "Renseignez le lien du Google Sheet dans /configurer.",
+    });
+    return null;
+  }
+  return installation;
+}
+
 function parametresClasseurValides(body) {
   const spreadsheetId = String(body?.spreadsheet_id || "").trim();
   const sheetName = String(body?.sheet_name || "").trim();
@@ -96,9 +128,15 @@ app.get("/api/config/public", (_requete, reponse) => {
 
 /**
  * Test d'accès en écriture au classeur : la ligne d'essai est supprimée
- * immédiatement après insertion. Le classeur validé devient la cible unique.
+ * immédiatement après insertion. Chaque installation garde SON classeur.
  */
 app.post("/api/sheets/test", antiForceBrute, async (requete, reponse) => {
+  const jeton = String(requete.get(EN_TETE_JETON) || "").trim();
+  if (!jetonValide(jeton)) {
+    reponse.status(400).json({ erreur: "jeton_installation_invalide" });
+    return;
+  }
+
   const parametres = parametresClasseurValides(requete.body);
   if (!parametres) {
     reponse.status(400).json({ erreur: "parametres_sheets_invalides" });
@@ -107,7 +145,7 @@ app.post("/api/sheets/test", antiForceBrute, async (requete, reponse) => {
 
   try {
     const resultat = await testerClasseur(parametres);
-    configurerClasseur({
+    configurerInstallation(jeton, {
       ...parametres,
       /* Sans écriture réelle, on ne peut pas dater une connexion Google. */
       prouverConnexion: !modeTestLocal(),
@@ -119,18 +157,19 @@ app.post("/api/sheets/test", antiForceBrute, async (requete, reponse) => {
   }
 });
 
-/** Connexion légère au proxy Sheets : prouve que le poste reste actif. */
-app.get("/api/sheets/connexion", antiForceBrute, (_requete, reponse) => {
-  const configuration = lireConfiguration();
-  if (!configuration) {
-    reponse.status(403).json({ erreur: "classeur_non_configure" });
-    return;
-  }
+/** Connexion légère au proxy Sheets : prouve que cette installation reste active. */
+app.get("/api/sheets/connexion", antiForceBrute, (requete, reponse) => {
+  const installation = installationDepuisRequete(requete, reponse);
+  if (!installation) return;
 
   const maintenant = new Date().toISOString();
   /* Le mode test n'écrit rien : il ne peut pas prouver une connexion Sheets. */
-  if (!modeTestLocal()) marquerConnexionServeur();
-  journaliser("sheets_connexion", configuration.spreadsheet_id, `ping · ${configuration.sheet_name}`);
+  if (!modeTestLocal()) marquerConnexionInstallation(installation.jeton_hash);
+  journaliser(
+    "sheets_connexion",
+    installation.spreadsheet_id,
+    `installation=${installation.id.slice(0, 8)} · ${installation.sheet_name}`,
+  );
   reponse.json({
     ok: true,
     mode: modeTestLocal() ? "test-local" : "google",
@@ -139,16 +178,13 @@ app.get("/api/sheets/connexion", antiForceBrute, (_requete, reponse) => {
 });
 
 /**
- * Écriture des pointages en file vers le Google Sheet configuré.
- * Le classeur est lu dans le stockage serveur : le navigateur ne choisit pas
- * sa cible. Chaque ID n'est écrit qu'une seule fois.
+ * Écriture des pointages de cette installation vers SON Google Sheet.
+ * Chaque ID n'est écrit qu'une seule fois, et les données d'une autre
+ * installation ne sont jamais accessibles.
  */
 app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
-  const configuration = lireConfiguration();
-  if (!configuration) {
-    reponse.status(403).json({ erreur: "classeur_non_configure" });
-    return;
-  }
+  const installation = installationDepuisRequete(requete, reponse);
+  if (!installation) return;
 
   const donnees = requete.body?.pointages;
   if (!Array.isArray(donnees) || !donnees.length || donnees.length > 100) {
@@ -221,7 +257,9 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
     }
   }
 
-  const deja = [...idsDejaSynchronises([...uniques.keys()])];
+  const deja = [
+    ...idsDejaSynchronises([...uniques.keys()], installation.jeton_hash),
+  ];
   const nouveaux = [...uniques.values()].filter(pointage => !deja.includes(pointage.id));
   const aEcrire = nouveaux.filter(pointage => {
     if (pointagesEnCours.has(pointage.id)) return false;
@@ -236,7 +274,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
   if (modeTestLocal()) {
     journaliser(
       "pointages_refuses_test_local",
-      configuration.spreadsheet_id,
+      installation.spreadsheet_id,
       `${nouveaux.length} ligne(s) non écrite(s) · RHCL_SHEETS_TEST=1`,
     );
     reponse.status(503).json({
@@ -266,8 +304,8 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         maintenant,
       ]);
       const resultat = await ecrireLignes({
-        spreadsheetId: configuration.spreadsheet_id,
-        sheetName: configuration.sheet_name,
+        spreadsheetId: installation.spreadsheet_id,
+        sheetName: installation.sheet_name,
         lignes,
         ids: aEcrire.map(pointage => pointage.id),
         pointages: aEcrire,
@@ -275,6 +313,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       const numeros = new Map((resultat.lignes || []).map(ligne => [ligne.id, ligne.ligne]));
       enregistrerPointagesRecus(
         aEcrire.map(pointage => ({ ...pointage, sheet_ligne_id: numeros.get(pointage.id) ?? null })),
+        installation.jeton_hash,
       );
       lignesEcrites = aEcrire.map(pointage => ({
         id: pointage.id,
@@ -282,11 +321,12 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       }));
       journaliser(
         "pointages_synchronises",
-        configuration.spreadsheet_id,
-        `${lignesEcrites.length} ligne(s) · mode=${resultat.mode} · ${configuration.sheet_name}` +
+        installation.spreadsheet_id,
+        `${lignesEcrites.length} ligne(s) · mode=${resultat.mode} · ${installation.sheet_name}` +
+          ` · installation=${installation.id.slice(0, 8)}` +
           ` · synthèse=${resultat.synthese?.ok ? `${resultat.synthese.lignes} ligne(s)` : "échec"}`,
       );
-      marquerConnexionServeur();
+      marquerConnexionInstallation(installation.jeton_hash);
       reponse.json({
         ok: true,
         synchronises: lignesEcrites,
@@ -301,7 +341,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       return;
     }
 
-    marquerConnexionServeur();
+    marquerConnexionInstallation(installation.jeton_hash);
     reponse.json({
       ok: true,
       synchronises: [],
@@ -312,7 +352,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       mode: "google",
     });
   } catch (erreur) {
-    journaliser("sheets_sync_echec", configuration.spreadsheet_id, String(erreur.message || erreur));
+    journaliser("sheets_sync_echec", installation.spreadsheet_id, String(erreur.message || erreur));
     reponse.status(502).json({
       erreur: "synchronisation_impossible",
       detail: String(erreur.message || erreur),
@@ -322,14 +362,17 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
   }
 });
 
-/** Export serveur des données déjà synchronisées (lignes A:H du classeur). */
-app.get("/api/client/export", antiForceBrute, (_requete, reponse) => {
-  const lignes = listerPointagesRecus().map(ligne => {
+/** Export des lignes A:H de l'installation appelante uniquement. */
+app.get("/api/client/export", antiForceBrute, (requete, reponse) => {
+  const installation = installationDepuisRequete(requete, reponse);
+  if (!installation) return;
+
+  const lignes = listerPointagesRecus(installation.jeton_hash).map(ligne => {
     const nettoyee = {};
     for (const colonne of COLONNES) nettoyee[colonne] = sansFormule(ligne[colonne]);
     return nettoyee;
   });
-  journaliser("export_serveur", "", `${lignes.length} ligne(s)`);
+  journaliser("export_serveur", installation.spreadsheet_id, `${lignes.length} ligne(s)`);
   reponse.json({
     ok: true,
     colonnes: COLONNES,
@@ -347,5 +390,5 @@ app.listen(PORT, "127.0.0.1", () => {
   if (modeTestLocal()) {
     console.warn("⚠️  MODE TEST SHEETS ACTIF (RHCL_SHEETS_TEST=1) — jamais en production.");
   }
-  console.log(`RHConnect Lite API : http://127.0.0.1:${PORT}`);
+  console.log(`RHConnect Lite API multi-clients : http://127.0.0.1:${PORT}`);
 });

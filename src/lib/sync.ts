@@ -8,6 +8,7 @@
 
 import { query, transaction, type EtapeTransaction } from "./db";
 import { etapesConnexion, lireEtatPoste } from "./etatPoste";
+import { enTetesInstallation } from "./installation";
 import { statutMetier, type MethodePointage, type TypePointage } from "./pointages";
 
 export interface LigneFile {
@@ -122,6 +123,7 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
     try {
       const reponse = await fetch("/api/sheets/connexion", {
         cache: "no-store",
+        headers: await enTetesInstallation(),
       });
       const corps = (await reponse.json().catch(() => ({}))) as ReponseServeur;
       if (!reponse.ok) throw new Error(corps.erreur || "connexion_refusee");
@@ -163,7 +165,7 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
   try {
     reponse = await fetch("/api/pointages", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(await enTetesInstallation()) },
       body: JSON.stringify({
         pointages: file.map(pointage => ({
           id: pointage.id,

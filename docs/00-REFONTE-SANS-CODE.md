@@ -15,16 +15,44 @@ code client, la licence Ed25519, le registre `clients` et les endpoints
 Aucun code n'est saisi, vérifié, stocké ou transmis. Il n'y a plus de blocage
 « licence », plus de réactivation par code et plus de préconfiguration par code.
 
+## Plusieurs clients sur une seule API
+
+Une seule VM Oracle peut servir plusieurs clients. Chaque poste génère
+automatiquement un **jeton d'installation** aléatoire (32 octets, base64url)
+qu'il conserve dans sa base locale `meta` sous la clé `installation_token`.
+Ce n'est pas un code saisi par l'utilisateur : il n'apparaît dans aucun écran.
+
+Le poste transmet ce jeton dans l'en-tête HTTPS
+`X-RHConnect-Installation`. Le serveur n'en conserve que l'empreinte SHA-256
+dans la table `installations`, associée au classeur et à l'onglet choisis par
+ce poste. Résultat :
+
+- chaque client configure **son propre Google Sheet** dans `/configurer` ;
+- les pointages sont écrits dans **le classeur de leur installation**, jamais
+  dans celui d'un autre client ;
+- `/api/client/export` ne renvoie que les lignes de l'installation appelante ;
+- un poste déjà installé avant l'ajout du multi-client récupère automatiquement
+  son classeur historique lors de sa première synchronisation.
+
+Plusieurs postes d'un même client peuvent viser le même classeur : il suffit
+d'indiquer le même lien et le même onglet sur chaque poste. Le serveur accepte
+plusieurs jetons distincts pointant vers un même Sheet.
+
 ## API (code-free)
+
+Sauf `/api/sante` et `/api/config/public`, ces endpoints exigent l'en-tête
+`X-RHConnect-Installation` (jeton généré localement). Sans en-tête valide :
+`400 jeton_installation_invalide` ; avec un jeton inconnu :
+`403 installation_non_configuree`.
 
 | Endpoint | Rôle |
 |---|---|
 | `GET /api/sante` | santé du proxy |
 | `GET /api/config/public` | compte de service, colonnes A:H et colonnes Synthèse |
-| `POST /api/sheets/test` | test d'écriture réel puis suppression de la ligne d'essai ; enregistre le classeur cible |
+| `POST /api/sheets/test` | test d'écriture réel puis suppression de la ligne d'essai ; enregistre le classeur de cette installation |
 | `GET /api/sheets/connexion` | ping sans écriture de ligne |
 | `POST /api/pointages` | écriture des pointages en file, déduplication par ID |
-| `GET /api/client/export` | lignes A:H déjà synchronisées |
+| `GET /api/client/export` | lignes A:H déjà synchronisées par cette installation |
 
 Les anciens endpoints `/api/licence`, `/api/licence/cle-publique` et
 `/api/config/client` répondent maintenant `404`.

@@ -22,7 +22,10 @@ Caddy en reverse proxy HTTPS et sauvegardes SQLite.
    et `node_modules`, mais **ne touche jamais** à `server/data/`.
 
 Le proxy Google ne reçoit plus d'identifiant en query string : n'ajoutez aucun
-paramètre aux routes listées au § 7.
+paramètre aux routes listées au § 7. Une seule VM peut servir plusieurs clients :
+l'isolement est assuré par le jeton d'installation automatique envoyé dans
+`X-RHConnect-Installation`, pas par une configuration globale. Chaque client
+configure son propre classeur dans `/configurer`.
 
 ---
 

@@ -14,7 +14,7 @@ Le navigateur **ne parle jamais directement à Google** et ne choisit pas le cla
 PWA → /api/pointages (notre serveur) → API Google Sheets (compte de service)
 ```
 
-La clé JSON du compte de service reste dans `server/data/google-service-account.json` (ou `GOOGLE_SERVICE_ACCOUNT_KEY`). Le classeur et l'onglet sont enregistrés côté serveur lors de `POST /api/sheets/test` (table `configuration`) ; la PWA ne peut pas les modifier.
+La clé JSON du compte de service reste dans `server/data/google-service-account.json` (ou `GOOGLE_SERVICE_ACCOUNT_KEY`). Chaque poste possède un jeton d'installation automatique, envoyé dans l'en-tête `X-RHConnect-Installation`. Le classeur et l'onglet sont enregistrés côté serveur lors de `POST /api/sheets/test` (table `installations`) et rattachés à ce jeton : la PWA ne peut pas modifier la cible d'un autre client. Le même compte de service peut écrire dans les classeurs de plusieurs clients ; c'est la table `installations` qui garantit l'isolement.
 
 ---
 
@@ -33,7 +33,7 @@ La clé JSON du compte de service reste dans `server/data/google-service-account
                                             └────────┘
    ```
 
-Le wizard RHConnect Lite demande : ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Aucun code client n'est demandé. Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration.
+Le wizard RHConnect Lite demande : ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Aucun code client n'est demandé. Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration **de ce poste**. Pour partager un même classeur entre plusieurs postes d'un client, saisir le même lien et le même onglet sur chaque poste : plusieurs jetons peuvent viser le même Sheet.
 
 ---
 
@@ -83,15 +83,19 @@ Les colonnes H, I, J, K, L et M d'une ligne en retard reçoivent un **fond rouge
 
 ## 4. Endpoints utiles
 
+Sauf `/api/sante` et `/api/config/public`, toutes les routes exigent l'en-tête
+`X-RHConnect-Installation` (jeton automatique du poste). Sans jeton valide :
+`400` ; jeton inconnu : `403 installation_non_configuree`.
+
 | Route | Description |
 |---|---|
 | `GET /api/config/public` | e-mail du compte de service, colonnes, `mode_test` |
-| `POST /api/sheets/test` | test d'écriture + enregistrement du classeur cible |
+| `POST /api/sheets/test` | test d'écriture + enregistrement du classeur de cette installation |
 | `GET /api/sheets/connexion` | ping sans écriture de ligne |
 | `POST /api/pointages` | écriture par lot (max 100), déduplication par ID |
-| `GET /api/client/export` | lignes A:H déjà synchronisées |
+| `GET /api/client/export` | lignes A:H de cette installation seulement |
 
-Exemple de lot :
+Exemple de lot (avec l'en-tête `X-RHConnect-Installation` du poste) :
 
 ```json
 {
