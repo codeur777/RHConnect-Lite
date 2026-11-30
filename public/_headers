@@ -1,0 +1,20 @@
+# En-têtes servis par Cloudflare pour les fichiers statiques.
+# COOP/COEP sont indispensables au SQLite WASM + OPFS (SharedArrayBuffer).
+
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: same-origin
+
+/sw.js
+  Cache-Control: no-cache
+
+/manifest.webmanifest
+  Cache-Control: no-cache
+
+/workers/*
+  Cache-Control: no-store
+
+/vendor/sqlite/*
+  Cache-Control: no-store

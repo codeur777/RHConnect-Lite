@@ -9,8 +9,9 @@
 > [`docs/05-ETAPE-5.md`](./docs/05-ETAPE-5.md).
 > Installation : [`docs/INSTALLATION.md`](./docs/INSTALLATION.md) · Google Sheets : [`docs/GUIDE-SHEETS.md`](./docs/GUIDE-SHEETS.md) · incidents : [`docs/RUNBOOK.md`](./docs/RUNBOOK.md).
 > Test des dernières modifications d'interface : [`docs/06-TEST-UI.md`](./docs/06-TEST-UI.md).
-> Codes clients Excel/CSV et préconfiguration Google Sheet : [`docs/07-CODES-CLIENTS-IMPORT.md`](./docs/07-CODES-CLIENTS-IMPORT.md).
+> Refonte sans code client : [`docs/00-REFONTE-SANS-CODE.md`](./docs/00-REFONTE-SANS-CODE.md).
 > Déploiement public : [`docs/DEPLOIEMENT-GRATUIT.md`](./docs/DEPLOIEMENT-GRATUIT.md).
+> Déploiement gratuit sans carte bancaire (Cloudflare Workers + D1) : [`docs/09-CLOUDFLARE.md`](./docs/09-CLOUDFLARE.md).
 > Lire ces documents avant toute modification de code.
 
 # TailAdmin React - Free React Tailwind Admin Dashboard Template

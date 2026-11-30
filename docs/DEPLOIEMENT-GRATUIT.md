@@ -1,4 +1,8 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
+> Pour un hébergement **gratuit, permanent et sans carte bancaire**, utiliser désormais
+> [Cloudflare Workers + D1](./09-CLOUDFLARE.md). Cloudflare sert aussi les fichiers
+> statiques, mais l’API et la base D1 remplacent le couple Express + SQLite local.
 
 # RHConnect Lite — déploiement gratuit (démo réelle et durable)
 
@@ -20,10 +24,11 @@ Un hébergeur « statique seul » est donc exclu. Les offres gratuites avec disq
 
 Deux chemins gratuits fonctionnent réellement :
 
-| Chemin | Durée | Coût | Usage |
-|---|---|---|---|
-| **A. Cloudflare Tunnel + Caddy local** | Immédiat, URL temporaire | 0 € | Démo / validation chez le client |
-| **B. Oracle Cloud Always Free + Caddy** | Permanent | 0 € | Production légère multi-postes |
+| Chemin | Durée | Coût | Carte | Usage |
+|---|---|---|---|---|
+| **A. Cloudflare Tunnel + Caddy local** | Immédiat, URL temporaire | 0 € | Non | Démo / validation chez le client |
+| **B. Oracle Cloud Always Free + Caddy** | Permanent | 0 € | **Oui** (vérification) | Production légère multi-postes |
+| **C. Cloudflare Workers + D1** | Permanent | 0 € | Non | Production légère, recommandé sans carte |
 
 ---
 

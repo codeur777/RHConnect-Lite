@@ -29,3 +29,10 @@ server/data/*
 
 # Jeton local de l'agent RHConnect (jamais versionné)
 RHConnectAgent/agent-token.txt
+
+# Cloudflare : état local, secrets et SQL d'import (contient du chiffré)
+.wrangler/
+.wrangler-dry/
+.dev.vars
+worker/import-comptes.sql
+worker/import-registre.sql

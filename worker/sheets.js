@@ -1,0 +1,536 @@
+/**
+ * Client Google Sheets du Worker Cloudflare.
+ *
+ * Même contrat que `server/sheets.js` :
+ *   - l'onglet configuré reçoit le journal A:H (poste inclus) ;
+ *   - l'onglet « Synthèse » reçoit une ligne par employé et par jour, avec les
+ *     heures, les retards, le total et les heures travaillées ;
+ *   - la clé du compte de service n'est jamais envoyée au navigateur et reste
+ *     chiffrée dans D1.
+ *
+ * L'authentification utilise un JWT RS256 signé par WebCrypto, échangé contre
+ * un jeton OAuth Google. Aucun paquet Node n'est nécessaire.
+ */
+
+import {
+  COLONNES_SYNTHESE,
+  NOM_SYNTHESE,
+  cleSynthese,
+  construireLigneSynthese,
+  migrerLigneSynthese,
+  sansFormule,
+} from "../server/sheets-core.js";
+import {
+  attribuerCompte,
+  journaliser,
+  lireAffectationCompte,
+  listerComptesService,
+} from "./db.js";
+import { dechiffrerSecret } from "./chiffrement.js";
+
+const PORTEE = "https://www.googleapis.com/auth/spreadsheets";
+const AUDIENCE = "https://oauth2.googleapis.com/token";
+const API_SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
+const FORM_GOOGLE = "application/x-www-form-urlencoded";
+
+export function modeTestLocal(env) {
+  return String(env?.RHCL_SHEETS_TEST || "") === "1";
+}
+
+/** Identifiant Google Sheet valide : évite de créer des affectations parasites. */
+function identifiantValide(spreadsheetId) {
+  return typeof spreadsheetId === "string" && /^[A-Za-z0-9_-]{10,150}$/.test(spreadsheetId);
+}
+
+/** Adresse affichée avant qu'un classeur soit connu (information non secrète). */
+export async function compteServiceParDefaut(env) {
+  if (modeTestLocal(env)) return "test-local";
+  const comptes = await listerComptesService(env);
+  return comptes[0]?.email || "non_configure";
+}
+
+/** Adresse à partager en Éditeur pour CE classeur (information non secrète). */
+export async function compteServicePour(env, spreadsheetId) {
+  if (modeTestLocal(env)) return "test-local";
+  if (!identifiantValide(spreadsheetId)) return "non_configure";
+  const comptes = await listerComptesService(env);
+  const affectation = await attribuerCompte(env, spreadsheetId, comptes);
+  return affectation?.email || "non_configure";
+}
+
+function base64VersOctets(texte) {
+  const binaire = atob(String(texte));
+  const octets = new Uint8Array(binaire.length);
+  for (let index = 0; index < binaire.length; index += 1) octets[index] = binaire.charCodeAt(index);
+  return octets;
+}
+
+function base64url(octets) {
+  let binaire = "";
+  for (let index = 0; index < octets.length; index += 1) binaire += String.fromCharCode(octets[index]);
+  return btoa(binaire).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
+function base64urlTexte(texte) {
+  return base64url(new TextEncoder().encode(texte));
+}
+
+function derDepuisPem(pem) {
+  const contenu = String(pem || "")
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s+/g, "");
+  return base64VersOctets(contenu).buffer;
+}
+
+async function importerClePrivee(pem) {
+  return crypto.subtle.importKey(
+    "pkcs8",
+    derDepuisPem(pem),
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+}
+
+/** JWT de compte de service Google, signé localement par WebCrypto. */
+async function signerJwt(clePrivee, email) {
+  const maintenant = Math.floor(Date.now() / 1000);
+  const entete = base64urlTexte(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const charge = base64urlTexte(
+    JSON.stringify({
+      iss: email,
+      scope: PORTEE,
+      aud: AUDIENCE,
+      iat: maintenant,
+      exp: maintenant + 3600,
+    }),
+  );
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    clePrivee,
+    new TextEncoder().encode(`${entete}.${charge}`),
+  );
+  return `${entete}.${charge}.${base64url(new Uint8Array(signature))}`;
+}
+
+const jetons = new Map();
+
+/** Jeton OAuth Google du compte de service, mis en cache par isolate. */
+async function jetonAcces(env, compte) {
+  const cleCache = `${compte.fichier}:${compte.email}`;
+  const enCache = jetons.get(cleCache);
+  if (enCache && enCache.expire > Date.now() + 60_000) return enCache.token;
+
+  if (!env.CLE_CHIFFREMENT) {
+    throw new Error(
+      "Secret CLE_CHIFFREMENT manquant : exécutez `npx wrangler secret put CLE_CHIFFREMENT`.",
+    );
+  }
+
+  let cleJson;
+  try {
+    cleJson = JSON.parse(await dechiffrerSecret(env.CLE_CHIFFREMENT, compte.cle_chiffree));
+  } catch (erreur) {
+    throw new Error(
+      `Clé du compte ${compte.email} illisible : ${String(erreur.message || erreur)}. ` +
+        "La clé a-t-elle été importée avec le même CLE_CHIFFREMENT ?",
+    );
+  }
+
+  const clePrivee = await importerClePrivee(cleJson.private_key);
+  const assertion = await signerJwt(clePrivee, cleJson.client_email || compte.email);
+
+  const reponse = await fetch(AUDIENCE, {
+    method: "POST",
+    headers: { "Content-Type": FORM_GOOGLE },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }).toString(),
+  });
+  const texte = await reponse.text();
+  let donnees = null;
+  try {
+    donnees = texte ? JSON.parse(texte) : null;
+  } catch {
+    donnees = null;
+  }
+  if (!reponse.ok || !donnees?.access_token) {
+    const detail = donnees?.error_description || donnees?.error || texte || `HTTP ${reponse.status}`;
+    throw new Error(`Authentification Google refusée : ${detail}`);
+  }
+
+  const duree = Math.max(60, Number(donnees.expires_in) || 3600);
+  jetons.set(cleCache, {
+    token: donnees.access_token,
+    expire: Date.now() + duree * 1000,
+  });
+  return donnees.access_token;
+}
+
+/** Client Google correspondant au compte de service attribué à ce classeur. */
+async function obtenirClient(env, spreadsheetId) {
+  const comptes = await listerComptesService(env);
+  let affectation = identifiantValide(spreadsheetId)
+    ? await lireAffectationCompte(env, spreadsheetId)
+    : null;
+  if (!affectation && identifiantValide(spreadsheetId)) {
+    affectation = await attribuerCompte(env, spreadsheetId, comptes);
+  }
+  if (!affectation) {
+    throw new Error(
+      "Aucun compte de service disponible : importez une clé JSON avec " +
+        "`npm run cloudflare:importer-comptes`.",
+    );
+  }
+  const compte = comptes.find(element => element.fichier === affectation.fichier);
+  if (!compte) {
+    throw new Error(`La clé du compte de service ${affectation.email} est introuvable dans D1.`);
+  }
+  return { token: await jetonAcces(env, compte), email: compte.email };
+}
+
+function urlClasseur(id) {
+  return `${API_SHEETS}/${encodeURIComponent(id)}`;
+}
+
+function urlOnglet(id, titre) {
+  return `${urlClasseur(id)}/values/${encodeURIComponent(titre)}`;
+}
+
+/** Appel Google Sheets avec jeton OAuth et remontée du message d'erreur réel. */
+async function googleFetch(client, { url, method = "GET", params, data }) {
+  const adresse = new URL(url);
+  if (params) {
+    for (const [cle, valeur] of Object.entries(params)) {
+      if (valeur !== undefined && valeur !== null) adresse.searchParams.set(cle, String(valeur));
+    }
+  }
+  const reponse = await fetch(adresse.toString(), {
+    method,
+    headers: {
+      Authorization: `Bearer ${client.token}`,
+      "Content-Type": "application/json",
+    },
+    body: data === undefined ? undefined : JSON.stringify(data),
+  });
+  const texte = await reponse.text();
+  let donnees = null;
+  try {
+    donnees = texte ? JSON.parse(texte) : null;
+  } catch {
+    donnees = null;
+  }
+  if (!reponse.ok) {
+    const detail =
+      donnees?.error?.message ||
+      donnees?.error_description ||
+      texte ||
+      `Google Sheets HTTP ${reponse.status}`;
+    throw new Error(detail);
+  }
+  return { data: donnees };
+}
+
+async function obtenirOnglet(client, spreadsheetId, sheetName) {
+  const reponse = await googleFetch(client, {
+    url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title`,
+  });
+  const onglets = reponse.data?.sheets || [];
+  const onglet = onglets.find(item => item.properties?.title === sheetName);
+  if (!onglet) {
+    throw new Error(`Onglet « ${sheetName} » introuvable dans le classeur.`);
+  }
+  return Number(onglet.properties.sheetId);
+}
+
+/**
+ * Écrit puis supprime une ligne d'essai pour prouver que le classeur est
+ * accessible en écriture avec le compte de service.
+ */
+export async function testerClasseur(env, { spreadsheetId, sheetName }) {
+  if (!spreadsheetId || !sheetName) throw new Error("Identifiant du classeur et nom d'onglet requis.");
+
+  if (modeTestLocal(env)) {
+    await journaliser(env, "sheets_test_local", spreadsheetId, sheetName);
+    return { ok: true, mode: "test-local", ligne_test: 1, compte_service: "test-local" };
+  }
+
+  const { client, email } = await obtenirClient(env, spreadsheetId);
+  const sheetId = await obtenirOnglet(client, spreadsheetId, sheetName);
+
+  const maintenant = new Date().toISOString();
+  const ajout = await googleFetch(client, {
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A:H:append`,
+    method: "POST",
+    params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
+    data: {
+      values: [
+        [
+          sansFormule(maintenant),
+          "INSTALLATION",
+          "TEST",
+          "installation",
+          "Ligne d'essai RHConnect Lite",
+          "a_supprimer",
+          "TEST-INSTALLATION",
+          sansFormule(maintenant),
+        ],
+      ],
+    },
+  });
+
+  const range = ajout.data?.updates?.updatedRange || "";
+  const correspondance = range.match(/!A(\d+)/);
+  if (!correspondance) throw new Error("Impossible de localiser la ligne d'essai écrite.");
+  const ligne = Number(correspondance[1]);
+
+  await googleFetch(client, {
+    url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+    method: "POST",
+    data: {
+      requests: [
+        {
+          deleteDimension: {
+            range: { sheetId, dimension: "ROWS", startIndex: ligne - 1, endIndex: ligne },
+          },
+        },
+      ],
+    },
+  });
+
+  await journaliser(
+    env,
+    "sheets_test_ok",
+    spreadsheetId,
+    `${sheetName} · ligne ${ligne} supprimée · ${email}`,
+  );
+  return { ok: true, mode: "google", ligne_test: ligne, compte_service: email };
+}
+
+/**
+ * Alimente l'onglet « Synthèse » : une ligne par employé et par jour. Les
+ * colonnes de retard reçoivent un fond rouge.
+ */
+async function ecrireSynthese(env, client, spreadsheetId, pointages) {
+  if (!pointages.length) return { ok: true, lignes: 0, en_retard: 0 };
+
+  const metadonnees = await googleFetch(client, {
+    url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title`,
+  });
+  let onglet = (metadonnees.data?.sheets || []).find(
+    item => item.properties?.title === NOM_SYNTHESE,
+  );
+  const misesEnPage = [];
+
+  if (!onglet) {
+    const creation = await googleFetch(client, {
+      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+      method: "POST",
+      data: { requests: [{ addSheet: { properties: { title: NOM_SYNTHESE } } }] },
+    });
+    onglet = creation.data?.replies?.[0]?.addSheet?.properties;
+    if (!onglet) throw new Error("Impossible de créer l'onglet « Synthèse ».");
+  }
+  const sheetId = Number(onglet.properties?.sheetId ?? onglet.sheetId);
+  if (!Number.isFinite(sheetId)) throw new Error("Identifiant de l'onglet « Synthèse » introuvable.");
+  misesEnPage.push({
+    updateSheetProperties: {
+      properties: { sheetId, gridProperties: { frozenRowCount: 1 } },
+      fields: "gridProperties.frozenRowCount",
+    },
+  });
+
+  /* Les en-têtes sont réécrits à chaque lot : migre un ancien onglet 11 colonnes. */
+  await googleFetch(client, {
+    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A1:P1`,
+    method: "PUT",
+    params: { valueInputOption: "RAW" },
+    data: { values: [COLONNES_SYNTHESE] },
+  });
+  misesEnPage.push({
+    repeatCell: {
+      range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 },
+      cell: {
+        userEnteredFormat: {
+          backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 },
+          textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } },
+        },
+      },
+      fields: "userEnteredFormat(backgroundColor,textFormat)",
+    },
+  });
+
+  const lecture = await googleFetch(client, {
+    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A2:P5000`,
+  });
+  const parCle = new Map();
+  (lecture.data?.values || []).forEach((valeurs, index) => {
+    const ligne = migrerLigneSynthese(valeurs);
+    const cle = `${ligne[0] || ""}|${ligne[14] || ""}`;
+    if (cle !== "|") parCle.set(cle, { numero: index + 2, valeurs: ligne });
+  });
+
+  const modifiees = new Map();
+  for (const pointage of pointages) {
+    const cle = cleSynthese(pointage);
+    const precedente = modifiees.get(cle) || parCle.get(cle);
+    modifiees.set(cle, {
+      numero: precedente?.numero ?? null,
+      valeurs: construireLigneSynthese(pointage, precedente?.valeurs || []),
+    });
+  }
+
+  const aAjouter = [];
+  const aModifier = [];
+  const cellulesRouge = [];
+  let prochaineLigne = (lecture.data?.values || []).length + 2;
+  let enRetard = 0;
+
+  for (const { numero, valeurs } of modifiees.values()) {
+    const ligne = numero ?? prochaineLigne++;
+    if (numero) aModifier.push({ range: `${NOM_SYNTHESE}!A${ligne}:P${ligne}`, values: [valeurs] });
+    else aAjouter.push(valeurs);
+
+    /* On efface d'abord l'ancien fond des colonnes de retard : une mise à jour
+       ne doit pas conserver le rouge d'un pointage précédent devenu sans retard. */
+    misesEnPage.push({
+      repeatCell: {
+        range: {
+          sheetId,
+          startRowIndex: ligne - 1,
+          endRowIndex: ligne,
+          startColumnIndex: 7,
+          endColumnIndex: 13,
+        },
+        cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } },
+        fields: "userEnteredFormat.backgroundColor",
+      },
+    });
+
+    const total = Number(valeurs[12]) || 0;
+    if (total > 0) {
+      enRetard += 1;
+      const colonnes = [7, 12, ...[8, 9, 10, 11].filter(index => (Number(valeurs[index]) || 0) > 0)]
+        .filter((index, position, liste) => liste.indexOf(index) === position);
+      for (const index of colonnes) {
+        cellulesRouge.push({
+          repeatCell: {
+            range: {
+              sheetId,
+              startRowIndex: ligne - 1,
+              endRowIndex: ligne,
+              startColumnIndex: index,
+              endColumnIndex: index + 1,
+            },
+            cell: {
+              userEnteredFormat: {
+                backgroundColor: { red: 1, green: 0.82, blue: 0.82 },
+                textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } },
+              },
+            },
+            fields: "userEnteredFormat(backgroundColor,textFormat)",
+          },
+        });
+      }
+    }
+  }
+
+  if (aAjouter.length) {
+    await googleFetch(client, {
+      url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A:P:append`,
+      method: "POST",
+      params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
+      data: { values: aAjouter },
+    });
+  }
+  if (aModifier.length) {
+    await googleFetch(client, {
+      url: `${urlClasseur(spreadsheetId)}/values:batchUpdate`,
+      method: "POST",
+      params: { valueInputOption: "USER_ENTERED" },
+      data: { valueInputOption: "USER_ENTERED", data: aModifier },
+    });
+  }
+  const requetes = [...misesEnPage, ...cellulesRouge];
+  if (requetes.length) {
+    await googleFetch(client, {
+      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+      method: "POST",
+      data: { requests: requetes },
+    });
+  }
+
+  return { ok: true, lignes: modifiees.size, en_retard: enRetard };
+}
+
+/**
+ * Écriture réelle des pointages. `ids` permet de renvoyer la ligne Sheets
+ * attribuée à chaque pointage (colonne ID de la ligne A:H). `pointages`
+ * contient les données structurées nécessaires à l'onglet Synthèse.
+ */
+export async function ecrireLignes(
+  env,
+  { spreadsheetId, sheetName, lignes, ids = [], pointages = [] },
+) {
+  if (!lignes.length) {
+    return {
+      ecrit: 0,
+      lignes: [],
+      mode: modeTestLocal(env) ? "test-local" : "google",
+      synthese: { ok: true, lignes: 0, en_retard: 0 },
+    };
+  }
+  if (modeTestLocal(env)) {
+    await journaliser(
+      env,
+      "sheets_ecriture_test",
+      spreadsheetId,
+      `${sheetName} · ${lignes.length} ligne(s) non écrite(s)`,
+    );
+    return {
+      ecrit: lignes.length,
+      mode: "test-local",
+      lignes: ids.map((id, index) => ({ id, ligne: index + 1 })),
+      synthese: { ok: true, lignes: 0, en_retard: 0 },
+    };
+  }
+
+  const { client } = await obtenirClient(env, spreadsheetId);
+  await obtenirOnglet(client, spreadsheetId, sheetName);
+  const valeurs = lignes.map(ligne => ligne.map(sansFormule));
+
+  const reponse = await googleFetch(client, {
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A:H:append`,
+    method: "POST",
+    params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
+    data: { values: valeurs },
+  });
+
+  const range = reponse.data?.updates?.updatedRange || "";
+  const correspondance = range.match(/!A(\d+)/);
+  if (!correspondance) throw new Error("Impossible de localiser les lignes écrites dans le classeur.");
+  const premiere = Number(correspondance[1]);
+
+  let synthese;
+  try {
+    synthese = await ecrireSynthese(env, client, spreadsheetId, pointages);
+  } catch (erreur) {
+    synthese = { ok: false, message: String(erreur.message || erreur) };
+    await journaliser(
+      env,
+      "synthese_echec",
+      spreadsheetId,
+      `${NOM_SYNTHESE} · ${synthese.message}`,
+    );
+  }
+
+  return {
+    ecrit: valeurs.length,
+    mode: "google",
+    range,
+    lignes: ids.map((id, index) => ({ id, ligne: premiere + index })),
+    synthese,
+  };
+}
