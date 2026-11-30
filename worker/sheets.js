@@ -188,7 +188,8 @@ async function obtenirClient(env, spreadsheetId) {
   if (!compte) {
     throw new Error(`La clé du compte de service ${affectation.email} est introuvable dans D1.`);
   }
-  return { token: await jetonAcces(env, compte), email: compte.email };
+  /* Même forme que la version Node : les appelants lisent `client.token`. */
+  return { client: { token: await jetonAcces(env, compte) }, email: compte.email };
 }
 
 function urlClasseur(id) {
