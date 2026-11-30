@@ -1,10 +1,9 @@
-/** Lecture et vérification locale des badges QR `RHCL:<code>:<jeton>`. */
+/** Lecture et vérification locale des badges QR `RHCL:<jeton>`. */
 
 import { empreinteSha256 } from "./crypto";
 import { query } from "./db";
 
 export interface BadgeAnalyse {
-  code: string;
   jeton: string;
 }
 
@@ -19,13 +18,17 @@ export interface EmployeBadge {
   payload_qr: string;
 }
 
-/** Analyse syntaxique stricte : aucun jeton arbitraire n'est accepté. */
+/**
+ * Analyse syntaxique : `RHCL:<jeton>`. Les anciens badges `RHCL:<code>:<jeton>`
+ * restent lisibles, mais le segment code est ignoré (aucune vérification).
+ */
 export function analyserChargeQr(charge: string): BadgeAnalyse | null {
-  const correspondance = charge
-    .trim()
-    .match(/^RHCL:([A-Z0-9][A-Z0-9-]{3,63}):([A-Za-z0-9_-]{20,100})$/);
-  if (!correspondance) return null;
-  return { code: correspondance[1], jeton: correspondance[2] };
+  const segments = charge.trim().split(":");
+  if (segments[0] !== "RHCL") return null;
+  const jeton = segments[segments.length - 1];
+  if (!/^[A-Za-z0-9_-]{20,100}$/.test(jeton)) return null;
+  if (segments.length > 3) return null;
+  return { jeton };
 }
 
 /**
@@ -36,14 +39,7 @@ export async function verifierBadge(
   charge: string,
 ): Promise<{ ok: boolean; employe?: EmployeBadge; message: string }> {
   const analyse = analyserChargeQr(charge);
-  if (!analyse) return { ok: false, message: "Format de badge invalide (attendu : RHCL:code:jeton)." };
-
-  const licences = await query<{ code_client: string }>("SELECT code_client FROM licence LIMIT 1");
-  const codeClient = licences[0]?.code_client;
-  if (!codeClient) return { ok: false, message: "Aucune licence valide sur ce poste." };
-  if (analyse.code !== codeClient) {
-    return { ok: false, message: "Ce badge n'appartient pas à ce client." };
-  }
+  if (!analyse) return { ok: false, message: "Format de badge invalide (attendu : RHCL:jeton)." };
 
   const jetonHash = await empreinteSha256(analyse.jeton);
   const lignes = await query<EmployeBadge & { badge_actif: number; employe_actif: number; role: string }>(`

@@ -29,7 +29,7 @@ import {
   enrollerEmpreinteAppareil,
   verifierEmpreinteAppareil,
 } from "../../lib/empreinteAppareil";
-import { verifierAntiTriche } from "../../lib/licence";
+import { verifierAntiTriche } from "../../lib/etatPoste";
 import {
   enregistrerPointage,
   LIBELLES_POINTAGE,
@@ -562,7 +562,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
           <input
             value={saisieQr}
             onChange={evenement => setSaisieQr(evenement.target.value)}
-            placeholder="RHCL:CODE:jeton"
+            placeholder="RHCL:jeton"
             className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
           />
           <button
@@ -693,7 +693,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
               <input
                 value={saisieQr}
                 onChange={evenement => setSaisieQr(evenement.target.value)}
-                placeholder="RHCL:CODE:jeton"
+                placeholder="RHCL:jeton"
                 className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
               />
               <button

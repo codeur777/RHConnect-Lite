@@ -1,0 +1,55 @@
+# RHConnect Lite — Caddy ≥ 2.7 sur VM Oracle Always Free (Ubuntu 24.04 ARM)
+# À copier dans /etc/caddy/Caddyfile (le script installer.sh remplace le domaine
+# et la racine par leurs valeurs réelles). Ne pas modifier les en-têtes ci-dessous.
+
+pointage.exemple.fr {
+    encode zstd gzip
+
+    # Obligatoire pour SharedArrayBuffer / SQLite WASM / OPFS SAHPool (PWA).
+    # Ces en-têtes s'appliquent aussi aux réponses /api/* et au fallback React.
+    header {
+        Cross-Origin-Opener-Policy "same-origin"
+        Cross-Origin-Embedder-Policy "require-corp"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+    }
+
+    # CRITIQUE : jamais de 304 sur le module Worker ni sur les fichiers WASM.
+    # On retire les en-têtes conditionnels de la requête et les validateurs de
+    # la réponse : Chrome refuse un 304 sans corps pour un script de Worker.
+    @rhcl_assets path /workers/sqlite-worker.js /workers/* /vendor/sqlite/*
+    request_header @rhcl_assets -If-None-Match
+    request_header @rhcl_assets -If-Modified-Since
+    header @rhcl_assets {
+        Cache-Control "no-store"
+        -ETag
+        -Last-Modified
+    }
+
+    # sqlite3.mjs doit être servi en text/javascript, sinon l'import échoue.
+    @mjs path *.mjs
+    header @mjs {
+        Content-Type "text/javascript"
+        Cache-Control "no-store"
+    }
+
+    # PWA : manifeste, service worker et icônes jamais figés par un cache intermédiaire.
+    @pwa path /manifest.webmanifest /sw.js /icons/*
+    header @pwa Cache-Control "no-cache"
+
+    # API sur le même domaine : aucun CORS, aucun secret exposé au navigateur.
+    handle /api/* {
+        header Cache-Control "no-store"
+        reverse_proxy 127.0.0.1:8787 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+
+    # Statique + fallback React (/configurer, /dashboard, ...).
+    handle {
+        root * /srv/rhconnect/dist
+        try_files {path} /index.html
+        file_server
+    }
+}

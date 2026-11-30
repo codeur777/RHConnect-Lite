@@ -1,21 +1,21 @@
 /**
- * RHConnect Lite — API interne (registre de licence + proxy Google Sheets).
- * Le serveur écoute sur 127.0.0.1:8787 en développement ; en production il est
- * derrière le même domaine HTTPS que la PWA (proxy /api).
+ * RHConnect Lite — API locale code-free : configuration Google Sheets et proxy
+ * d'écriture. Le serveur écoute sur 127.0.0.1:8787 en développement ; en
+ * production il est derrière le même domaine HTTPS que la PWA (proxy /api).
+ *
+ * Il n'existe aucun code client, aucune licence Ed25519 et aucun registre de
+ * clients : le classeur cible est saisi directement dans l'assistant.
  */
 
 import express from "express";
-import { chargerCles, clePubliquePem, signerLicence } from "./licence.js";
 import {
-  clientActif,
-  clientPeutSynchroniser,
-  configurerClient,
+  configurerClasseur,
   enregistrerPointagesRecus,
   idsDejaSynchronises,
   journaliser,
+  lireConfiguration,
   listerPointagesRecus,
   marquerConnexionServeur,
-  trouverClient,
 } from "./store.js";
 import {
   COLONNES,
@@ -37,8 +37,6 @@ app.use("/api", (_requete, reponse, suivant) => {
   reponse.set("X-Content-Type-Options", "nosniff");
   suivant();
 });
-
-chargerCles();
 
 const tentatives = new Map();
 /** IDs en cours d'écriture : évite deux écritures concurrentes du même pointage. */
@@ -68,45 +66,22 @@ function antiForceBrute(requete, reponse, suivant) {
   suivant();
 }
 
+function parametresClasseurValides(body) {
+  const spreadsheetId = String(body?.spreadsheet_id || "").trim();
+  const sheetName = String(body?.sheet_name || "").trim();
+  const typeAppareil = String(body?.type_appareil || "").trim();
+  return (
+    /^[A-Za-z0-9_-]{10,150}$/.test(spreadsheetId) &&
+    sheetName.length > 0 &&
+    sheetName.length <= 100 &&
+    ["mobile", "pc", "pc-empreinte"].includes(typeAppareil)
+  )
+    ? { spreadsheetId, sheetName, typeAppareil }
+    : null;
+}
+
 app.get("/api/sante", (_requete, reponse) => {
   reponse.json({ ok: true, heure_serveur: new Date().toISOString(), service: "rhconnect-lite" });
-});
-
-/** Clé publique de vérification (information publique, sans secret). */
-app.get("/api/licence/cle-publique", (_requete, reponse) => {
-  reponse.type("application/x-pem-file").send(clePubliquePem());
-});
-
-/**
- * Validation d'un code client. Le registre est en lecture seule : cette API ne
- * crée ni ne modifie aucun code.
- */
-app.get("/api/licence", antiForceBrute, (requete, reponse) => {
-  const code = String(requete.query.code || "").trim().toUpperCase();
-
-  if (!/^[A-Z0-9][A-Z0-9-]{3,63}$/.test(code)) {
-    reponse.status(400).json({ erreur: "code_invalide" });
-    return;
-  }
-
-  const client = trouverClient(code);
-  if (!client) {
-    journaliser("licence_refusee", code, "code_inconnu");
-    reponse.status(404).json({ erreur: "code_inconnu" });
-    return;
-  }
-
-  const expire = new Date(client.expire_le).getTime();
-  const statut = Number.isFinite(expire) && expire <= Date.now() ? "expire" : client.statut;
-
-  if (statut !== "actif") {
-    journaliser("licence_refusee", code, statut);
-    reponse.status(403).json({ erreur: statut });
-    return;
-  }
-
-  journaliser("licence_delivree", code);
-  reponse.json({ ...signerLicence({ ...client, statut }), format: "ed25519-v1" });
 });
 
 /** Informations non secrètes nécessaires à la configuration du classeur. */
@@ -120,117 +95,58 @@ app.get("/api/config/public", (_requete, reponse) => {
 });
 
 /**
- * Préconfiguration du classeur pour un code importé depuis Excel/CSV.
- * Aucune écriture : l'assistant peut préremplir les champs sans que l'opérateur
- * retape le lien ni le nom de la feuille. Le test d'écriture reste obligatoire.
- */
-app.get("/api/config/client", antiForceBrute, (requete, reponse) => {
-  const code = String(requete.query.code || "").trim().toUpperCase();
-  if (!/^[A-Z0-9][A-Z0-9-]{3,63}$/.test(code)) {
-    reponse.status(400).json({ erreur: "code_invalide" });
-    return;
-  }
-  const client = clientActif(code);
-  if (!client) {
-    reponse.status(404).json({ erreur: "code_inconnu" });
-    return;
-  }
-  reponse.json({
-    configure: Boolean(client.spreadsheet_id && client.sheet_name),
-    spreadsheet_id: client.spreadsheet_id || "",
-    sheet_name: client.sheet_name || "",
-    type_appareil: client.type_appareil || "pc",
-  });
-});
-
-/**
- * Test d'accès en écriture au classeur du client : la ligne d'essai est
- * supprimée immédiatement après insertion.
+ * Test d'accès en écriture au classeur : la ligne d'essai est supprimée
+ * immédiatement après insertion. Le classeur validé devient la cible unique.
  */
 app.post("/api/sheets/test", antiForceBrute, async (requete, reponse) => {
-  const {
-    code,
-    spreadsheet_id: spreadsheetId,
-    sheet_name: sheetName,
-    type_appareil: typeAppareil,
-  } = requete.body || {};
-  const codeClient = String(code || "").trim().toUpperCase();
-  const client = trouverClient(codeClient);
-
-  if (
-    !client ||
-    client.statut !== "actif" ||
-    new Date(client.expire_le).getTime() <= Date.now()
-  ) {
-    reponse.status(403).json({ erreur: "licence_invalide" });
-    return;
-  }
-
-  if (
-    typeof spreadsheetId !== "string" ||
-    !/^[A-Za-z0-9_-]{10,150}$/.test(spreadsheetId.trim()) ||
-    typeof sheetName !== "string" ||
-    !sheetName.trim() ||
-    sheetName.trim().length > 100 ||
-    !["mobile", "pc", "pc-empreinte"].includes(typeAppareil)
-  ) {
+  const parametres = parametresClasseurValides(requete.body);
+  if (!parametres) {
     reponse.status(400).json({ erreur: "parametres_sheets_invalides" });
     return;
   }
 
   try {
-    const resultat = await testerClasseur({
-      code: codeClient,
-      spreadsheetId: spreadsheetId.trim(),
-      sheetName: sheetName.trim(),
+    const resultat = await testerClasseur(parametres);
+    configurerClasseur({
+      ...parametres,
+      /* Sans écriture réelle, on ne peut pas dater une connexion Google. */
+      prouverConnexion: !modeTestLocal(),
     });
-    configurerClient(codeClient, spreadsheetId.trim(), sheetName.trim(), typeAppareil, !modeTestLocal());
     reponse.json(resultat);
   } catch (erreur) {
-    journaliser("sheets_test_echec", String(spreadsheetId), String(erreur.message || erreur));
+    journaliser("sheets_test_echec", parametres.spreadsheetId, String(erreur.message || erreur));
     reponse.status(502).json({ erreur: "sheet_inaccessible", detail: String(erreur.message || erreur) });
   }
 });
 
 /** Connexion légère au proxy Sheets : prouve que le poste reste actif. */
-app.get("/api/sheets/connexion", antiForceBrute, (requete, reponse) => {
-  const codeClient = String(requete.query.code || "").trim().toUpperCase();
-  const client = clientActif(codeClient);
-  if (!client || !client.spreadsheet_id || !client.sheet_name) {
-    reponse.status(403).json({ erreur: "licence_invalide" });
-    return;
-  }
-  if (!clientPeutSynchroniser(client)) {
-    reponse.status(403).json({ erreur: "sheets_obsolete" });
-    return;
-  }
-  const mode = modeTestLocal() ? "test-local" : "google";
-  const maintenant = new Date().toISOString();
-  /* Le mode test n'écrit rien : il ne peut pas prouver une connexion Sheets. */
-  if (mode === "google") marquerConnexionServeur(codeClient);
-  journaliser("sheets_connexion", codeClient, `ping · ${client.sheet_name} · ${mode}`);
-  reponse.json({ ok: true, mode, heure_serveur: maintenant, code_client: codeClient });
-});
-
-/**
- * Écriture des pointages en file vers le Google Sheet du client.
- * Le classeur est lu dans le registre serveur : le navigateur ne choisit pas
- * sa cible. Chaque ID n'est écrit qu'une seule fois.
- */
-app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
-  const codeClient = String(requete.body?.code || "").trim().toUpperCase();
-  const client = clientActif(codeClient);
-
-  if (!client) {
-    reponse.status(403).json({ erreur: "licence_invalide" });
-    return;
-  }
-  if (!client.spreadsheet_id || !client.sheet_name) {
+app.get("/api/sheets/connexion", antiForceBrute, (_requete, reponse) => {
+  const configuration = lireConfiguration();
+  if (!configuration) {
     reponse.status(403).json({ erreur: "classeur_non_configure" });
     return;
   }
-  if (!clientPeutSynchroniser(client)) {
-    reponse.status(403).json({ erreur: "sheets_obsolete" });
+
+  const maintenant = new Date().toISOString();
+  /* Le mode test n'écrit rien : il ne peut pas prouver une connexion Sheets. */
+  if (!modeTestLocal()) marquerConnexionServeur();
+  journaliser("sheets_connexion", configuration.spreadsheet_id, `ping · ${configuration.sheet_name}`);
+  reponse.json({
+    ok: true,
+    mode: modeTestLocal() ? "test-local" : "google",
+    heure_serveur: maintenant,
+  });
+});
+
+/**
+ * Écriture des pointages en file vers le Google Sheet configuré.
+ * Le classeur est lu dans le stockage serveur : le navigateur ne choisit pas
+ * sa cible. Chaque ID n'est écrit qu'une seule fois.
+ */
+app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
+  const configuration = lireConfiguration();
+  if (!configuration) {
+    reponse.status(403).json({ erreur: "classeur_non_configure" });
     return;
   }
 
@@ -242,6 +158,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
 
   const maintenant = new Date().toISOString();
   const uniques = new Map();
+
   for (const pointage of donnees) {
     const horodatage = String(pointage?.horodatage || "");
     const horloge = new Date(horodatage).getTime();
@@ -319,7 +236,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
   if (modeTestLocal()) {
     journaliser(
       "pointages_refuses_test_local",
-      codeClient,
+      configuration.spreadsheet_id,
       `${nouveaux.length} ligne(s) non écrite(s) · RHCL_SHEETS_TEST=1`,
     );
     reponse.status(503).json({
@@ -340,7 +257,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
     if (aEcrire.length) {
       const lignes = aEcrire.map(pointage => [
         pointage.horodatage,
-        codeClient,
+        sansFormule(pointage.poste || "Poste non renseigné"),
         pointage.type,
         pointage.methode,
         pointage.identite,
@@ -349,15 +266,14 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         maintenant,
       ]);
       const resultat = await ecrireLignes({
-        spreadsheetId: client.spreadsheet_id,
-        sheetName: client.sheet_name,
+        spreadsheetId: configuration.spreadsheet_id,
+        sheetName: configuration.sheet_name,
         lignes,
         ids: aEcrire.map(pointage => pointage.id),
         pointages: aEcrire,
       });
       const numeros = new Map((resultat.lignes || []).map(ligne => [ligne.id, ligne.ligne]));
       enregistrerPointagesRecus(
-        codeClient,
         aEcrire.map(pointage => ({ ...pointage, sheet_ligne_id: numeros.get(pointage.id) ?? null })),
       );
       lignesEcrites = aEcrire.map(pointage => ({
@@ -366,11 +282,11 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       }));
       journaliser(
         "pointages_synchronises",
-        codeClient,
-        `${lignesEcrites.length} ligne(s) · mode=${resultat.mode} · ${client.sheet_name}` +
+        configuration.spreadsheet_id,
+        `${lignesEcrites.length} ligne(s) · mode=${resultat.mode} · ${configuration.sheet_name}` +
           ` · synthèse=${resultat.synthese?.ok ? `${resultat.synthese.lignes} ligne(s)` : "échec"}`,
       );
-      marquerConnexionServeur(codeClient);
+      marquerConnexionServeur();
       reponse.json({
         ok: true,
         synchronises: lignesEcrites,
@@ -385,7 +301,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       return;
     }
 
-    marquerConnexionServeur(codeClient);
+    marquerConnexionServeur();
     reponse.json({
       ok: true,
       synchronises: [],
@@ -393,10 +309,10 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
       en_attente: enAttente,
       heure_serveur: maintenant,
       colonnes: COLONNES,
-      mode: modeTestLocal() ? "test-local" : "google",
+      mode: "google",
     });
   } catch (erreur) {
-    journaliser("sheets_sync_echec", codeClient, String(erreur.message || erreur));
+    journaliser("sheets_sync_echec", configuration.spreadsheet_id, String(erreur.message || erreur));
     reponse.status(502).json({
       erreur: "synchronisation_impossible",
       detail: String(erreur.message || erreur),
@@ -407,23 +323,15 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
 });
 
 /** Export serveur des données déjà synchronisées (lignes A:H du classeur). */
-app.get("/api/client/export", antiForceBrute, (requete, reponse) => {
-  const codeClient = String(requete.query.code || "").trim().toUpperCase();
-  const client = clientActif(codeClient);
-  if (!client) {
-    reponse.status(403).json({ erreur: "licence_invalide" });
-    return;
-  }
-
-  const lignes = listerPointagesRecus(codeClient).map(ligne => {
+app.get("/api/client/export", antiForceBrute, (_requete, reponse) => {
+  const lignes = listerPointagesRecus().map(ligne => {
     const nettoyee = {};
     for (const colonne of COLONNES) nettoyee[colonne] = sansFormule(ligne[colonne]);
     return nettoyee;
   });
-  journaliser("export_serveur", codeClient, `${lignes.length} ligne(s)`);
+  journaliser("export_serveur", "", `${lignes.length} ligne(s)`);
   reponse.json({
     ok: true,
-    code_client: codeClient,
     colonnes: COLONNES,
     lignes,
     genere_le: new Date().toISOString(),

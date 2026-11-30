@@ -20,9 +20,9 @@ import NotFound from "./pages/OtherPage/NotFound";
 export default function App() {
   return (
     <Router>
-      <PageMeta title="RHConnect Lite — Pointage" description="Pointage local et licence signée." />
+      <PageMeta title="RHConnect Lite — Pointage" description="Pointage local et Google Sheets." />
       <Routes>
-        {/* Le wizard reste hors garde : c'est lui qui créé la licence et le compte Admin. */}
+        {/* Le wizard reste hors garde : c'est lui qui configure le Sheet et crée l'Admin. */}
         <Route path="/configurer" element={<Wizard />} />
 
         <Route element={<GardePoste />}>

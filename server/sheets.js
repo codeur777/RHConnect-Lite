@@ -3,7 +3,7 @@
  * compte de service. La clé JSON n'est jamais envoyée au navigateur.
  *
  * Deux onglets sont alimentés :
- *   - l'onglet configuré : journal A:H, une ligne par pointage (code client inclus) ;
+ *   - l'onglet configuré : journal A:H, une ligne par pointage (poste inclus) ;
  *   - l'onglet « Synthèse » : une ligne par employé et par jour, avec les heures,
  *     les différents retards, le total et les heures travaillées. Les colonnes
  *     en retard reçoivent un fond rouge.
@@ -26,7 +26,7 @@ const API_SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
 export const COLONNES = [
   "Horodatage",
-  "Code client",
+  "Poste",
   "Type",
   "Méthode",
   "Identité",
@@ -124,11 +124,11 @@ async function obtenirOnglet(client, spreadsheetId, sheetName) {
  * Écrit puis supprime une ligne d'essai pour prouver que le classeur est
  * accessible en écriture avec le compte de service.
  */
-export async function testerClasseur({ spreadsheetId, sheetName, code }) {
+export async function testerClasseur({ spreadsheetId, sheetName }) {
   if (!spreadsheetId || !sheetName) throw new Error("Identifiant du classeur et nom d'onglet requis.");
 
   if (modeTestLocal()) {
-    journaliser("sheets_test_local", spreadsheetId, `${sheetName} · ${code || ""}`);
+    journaliser("sheets_test_local", spreadsheetId, sheetName);
     return { ok: true, mode: "test-local", ligne_test: 1, compte_service: "test-local" };
   }
 
@@ -144,7 +144,7 @@ export async function testerClasseur({ spreadsheetId, sheetName, code }) {
       values: [
         [
           sansFormule(maintenant),
-          sansFormule(code || "TEST"),
+          "INSTALLATION",
           "TEST",
           "installation",
           "Ligne d'essai RHConnect Lite",
@@ -361,10 +361,27 @@ async function ecrireSynthese(client, spreadsheetId, pointages) {
     if (numero) aModifier.push({ range: `${NOM_SYNTHESE}!A${ligne}:P${ligne}`, values: [valeurs] });
     else aAjouter.push(valeurs);
 
+    /* On efface d'abord l'ancien fond des colonnes de retard : une mise à jour
+       ne doit pas conserver le rouge d'un pointage précédent devenu sans retard. */
+    misesEnPage.push({
+      repeatCell: {
+        range: {
+          sheetId,
+          startRowIndex: ligne - 1,
+          endRowIndex: ligne,
+          startColumnIndex: 7,
+          endColumnIndex: 13,
+        },
+        cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } },
+        fields: "userEnteredFormat.backgroundColor",
+      },
+    });
+
     const total = Number(valeurs[12]) || 0;
     if (total > 0) {
       enRetard += 1;
-      const colonnes = [7, 12, ...[8, 9, 10, 11].filter(index => (Number(valeurs[index]) || 0) > 0)];
+      const colonnes = [7, 12, ...[8, 9, 10, 11].filter(index => (Number(valeurs[index]) || 0) > 0)]
+        .filter((index, position, liste) => liste.indexOf(index) === position);
       for (const index of colonnes) {
         cellulesRouge.push({
           repeatCell: {

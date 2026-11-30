@@ -5,7 +5,6 @@ import { hacherMotDePasse, validerMotDePasse } from "../../lib/auth";
 import {
   estInstalle,
   extraireSpreadsheetId,
-  lireConfigClient,
   lireConfigPublique,
   testerClasseur,
   etapesInstallation,
@@ -13,10 +12,9 @@ import {
   type InformationsClasseur,
   type TypeAppareil,
 } from "../../lib/config";
-import { transaction, query } from "../../lib/db";
-import { verifierCode, type LicenceLocale } from "../../lib/licence";
+import { query, transaction } from "../../lib/db";
 
-const ETAPES = ["Code client", "Google Sheet", "Compte Admin"];
+const ETAPES = ["Google Sheet", "Compte Admin"];
 const APPAREILS: { valeur: TypeAppareil; libelle: string }[] = [
   { valeur: "mobile", libelle: "Mobile (visage ou WebAuthn)" },
   { valeur: "pc", libelle: "PC (visage)" },
@@ -88,8 +86,6 @@ export default function Wizard() {
   const toast = useToast();
   const [etape, setEtape] = useState(1);
   const [dejaInstalle, setDejaInstalle] = useState<boolean | null>(null);
-  const [code, setCode] = useState("");
-  const [licence, setLicence] = useState<LicenceLocale | null>(null);
   const [lienSheet, setLienSheet] = useState("");
   const [sheetName, setSheetName] = useState("");
   const [typeAppareil, setTypeAppareil] = useState<TypeAppareil>("pc");
@@ -113,31 +109,7 @@ export default function Wizard() {
       .catch(() => toast.erreur("Serveur injoignable : configuration impossible."));
   }, [toast]);
 
-  const enregistrerLicence = async () => {
-    setOccupe(true);
-    try {
-      const resultat = await verifierCode(code, { persister: false });
-      if (!resultat.ok || !resultat.licence) {
-        toast.erreur(resultat.message);
-        return;
-      }
-      setLicence(resultat.licence);
-      /* Un code importé depuis Excel peut déjà porter son classeur : on préremplit. */
-      const préconfig = await lireConfigClient(code.trim().toUpperCase()).catch(() => null);
-      if (préconfig?.configure && préconfig.spreadsheet_id) {
-        setLienSheet(`https://docs.google.com/spreadsheets/d/${préconfig.spreadsheet_id}/edit`);
-        setSheetName(préconfig.sheet_name);
-        setTypeAppareil(préconfig.type_appareil);
-        toast.succes("Classeur préconfiguré pour ce code : vérifiez puis continuez.");
-      }
-      setEtape(2);
-    } finally {
-      setOccupe(false);
-    }
-  };
-
   const validerClasseur = async () => {
-    if (!licence) return;
     setOccupe(true);
     try {
       const spreadsheetId = extraireSpreadsheetId(lienSheet);
@@ -152,21 +124,21 @@ export default function Wizard() {
         typeAppareil,
         compteService: configPublic?.compte_service || "non_configure",
       };
-      const resultat = await testerClasseur(licence.code, donnees);
+      const resultat = await testerClasseur(donnees);
       if (!resultat.ok) {
         toast.erreur(resultat.message);
         return;
       }
       setClasseur(donnees);
       toast.succes(resultat.message);
-      setEtape(3);
+      setEtape(2);
     } finally {
       setOccupe(false);
     }
   };
 
   const terminer = async () => {
-    if (!licence || !classeur) return;
+    if (!classeur) return;
     setOccupe(true);
 
     try {
@@ -188,19 +160,11 @@ export default function Wizard() {
         return;
       }
 
-      // Re-validation en lecture seule : rien n'est écrit avant la transaction finale.
-      const verification = await verifierCode(licence.code, { persister: false });
-      if (!verification.ok || !verification.licence) {
-        toast.erreur(`Licence devenue invalide : ${verification.message}`);
-        return;
-      }
-
       const motsCles = await hacherMotDePasse(admin.password);
       const maintenant = new Date().toISOString();
 
       await transaction(
         etapesInstallation({
-          licence: verification.licence,
           classeur,
           admin: {
             id: globalThis.crypto.randomUUID(),
@@ -219,9 +183,9 @@ export default function Wizard() {
         throw new Error("Le compte Admin n'a pas été créé correctement.");
       }
 
-      setEtape(4);
+      setEtape(3);
       setDejaInstalle(true);
-      toast.succes("Installation terminée : licence, classeur et compte Admin enregistrés.");
+      toast.succes("Installation terminée : Google Sheet et compte Admin enregistrés.");
     } catch (erreur) {
       toast.erreur(
         `Installation annulée, rien n'a été enregistré. Détail : ${
@@ -237,19 +201,19 @@ export default function Wizard() {
     return <div className="p-10 text-center text-sm text-gray-500">Vérification du poste…</div>;
   }
 
-  if (dejaInstalle && etape !== 4) {
+  if (dejaInstalle && etape !== 3) {
     return (
       <div className="mx-auto max-w-xl rounded-xl bg-white p-8 text-center shadow dark:bg-gray-900">
         <h1 className="text-xl font-bold text-gray-900 dark:text-white">Poste déjà configuré</h1>
         <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
-          Ce poste possède déjà une licence, une configuration et un compte Admin. Aucune
-          nouvelle installation n'est possible sans effacement préalable des données locales.
+          Ce poste possède déjà sa configuration Google Sheet et un compte Admin. Aucune nouvelle
+          installation n'est possible sans effacement préalable des données locales.
         </p>
       </div>
     );
   }
 
-  if (etape === 4) {
+  if (etape === 3) {
     return (
       <div className="mx-auto max-w-xl rounded-xl bg-white p-8 text-center shadow dark:bg-gray-900">
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-green-100 text-green-700 dark:bg-green-950 dark:text-green-300">
@@ -257,7 +221,7 @@ export default function Wizard() {
         </div>
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Installation terminée</h1>
         <p className="mt-3 text-sm text-gray-600 dark:text-gray-300">
-          La licence, le Google Sheet et le compte Admin ont été enregistrés en une seule transaction.
+          Le Google Sheet et le compte Admin ont été enregistrés en une seule transaction.
         </p>
         <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
           L'écran d'accueil du service affiche immédiatement les quatre boutons de pointage.
@@ -280,7 +244,8 @@ export default function Wizard() {
         <header className="mb-6">
           <h1 className="text-2xl font-bold">Configuration initiale</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Installation en trois étapes. Aucune donnée n'est enregistrée avant la validation finale.
+            Installation en deux étapes, sans code client : le Google Sheet puis le compte Admin.
+            Aucune donnée n'est enregistrée avant la validation finale.
           </p>
         </header>
 
@@ -288,33 +253,7 @@ export default function Wizard() {
 
         {etape === 1 && (
           <section className="space-y-5">
-            <h2 className="text-lg font-semibold">Étape 1 — Code client</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              Le code est vérifié en ligne et sa licence Ed25519 est contrôlée. Il n'est pas encore
-              enregistré sur ce poste.
-            </p>
-            <Champ
-              label="Code client"
-              value={code}
-              onChange={valeur => setCode(valeur.toUpperCase())}
-              placeholder="RHCL-2026-0001"
-            />
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={enregistrerLicence}
-                disabled={occupe || !code.trim()}
-                className="rounded-lg bg-brand-600 px-6 py-3 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
-              >
-                {occupe ? "Vérification…" : "Vérifier et continuer"}
-              </button>
-            </div>
-          </section>
-        )}
-
-        {etape === 2 && (
-          <section className="space-y-5">
-            <h2 className="text-lg font-semibold">Étape 2 — Google Sheet</h2>
+            <h2 className="text-lg font-semibold">Étape 1 — Google Sheet</h2>
             <div className="rounded-lg bg-blue-50 p-4 text-xs text-blue-900 dark:bg-blue-950 dark:text-blue-200">
               Partagez le classeur en <strong>Éditeur</strong> avec le compte de service :
               <code className="mt-1 block break-all font-mono">
@@ -364,14 +303,7 @@ export default function Wizard() {
                 Colonnes attendues (A:H) : {configPublic.colonnes.join(" | ")}
               </p>
             )}
-            <div className="flex justify-between">
-              <button
-                type="button"
-                onClick={() => setEtape(1)}
-                className="rounded-lg border border-gray-300 px-5 py-3 text-sm hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
-              >
-                Retour
-              </button>
+            <div className="flex justify-end">
               <button
                 type="button"
                 onClick={validerClasseur}
@@ -384,9 +316,9 @@ export default function Wizard() {
           </section>
         )}
 
-        {etape === 3 && (
+        {etape === 2 && (
           <section className="space-y-5">
-            <h2 className="text-lg font-semibold">Étape 3 — Compte Admin</h2>
+            <h2 className="text-lg font-semibold">Étape 2 — Compte Admin</h2>
             <p className="text-sm text-gray-500 dark:text-gray-400">
               L'Admin est la seule personne qui administrera ce poste. Il créera ensuite les
               employés avec leur e-mail et leur mot de passe.
@@ -422,14 +354,13 @@ export default function Wizard() {
               />
             </div>
             <div className="rounded-lg bg-gray-50 p-4 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-              Récapitulatif : code <strong>{licence?.code}</strong> · classeur{" "}
-              <strong>{classeur?.spreadsheetId}</strong> · onglet <strong>{classeur?.sheetName}</strong> ·
-              appareil <strong>{classeur?.typeAppareil}</strong>.
+              Récapitulatif : classeur <strong>{classeur?.spreadsheetId}</strong> · onglet{" "}
+              <strong>{classeur?.sheetName}</strong> · appareil <strong>{classeur?.typeAppareil}</strong>.
             </div>
             <div className="flex justify-between">
               <button
                 type="button"
-                onClick={() => setEtape(2)}
+                onClick={() => setEtape(1)}
                 className="rounded-lg border border-gray-300 px-5 py-3 text-sm hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
               >
                 Retour

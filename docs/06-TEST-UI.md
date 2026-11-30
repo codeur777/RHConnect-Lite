@@ -1,3 +1,5 @@
+> ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+
 # Flux de test — toasts, badges, listes employés/postes et modales
 
 **Périmètre** : uniquement `RHConnect Lite/`. Ne jamais toucher à `presence-test` ni à `presence-saas`.

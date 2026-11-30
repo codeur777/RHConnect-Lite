@@ -6,11 +6,6 @@
   "scripts": {
     "dev": "vite",
     "api": "node server/server.js",
-    "code:creer": "node server/scripts/creer-code.js",
-    "code:gerer": "node server/scripts/gerer-code.js",
-    "code:modele": "node server/scripts/creer-modele-codes.js",
-    "code:importer": "node server/scripts/importer-codes.js",
-    "test:nettoyer": "node server/scripts/nettoyer-tests.js",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview"

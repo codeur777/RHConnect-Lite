@@ -74,7 +74,7 @@ export interface ResultatCreationEmploye {
   email: string;
   /** Code à six chiffres à remettre en main propre, non stocké en clair. */
   codeActivation: string;
-  /** Charge QR `RHCL:<code>:<jeton>` ; le jeton n'est stocké que haché. */
+  /** Charge QR `RHCL:<jeton>` ; le jeton n'est stocké que haché. */
   payloadQr: string;
 }
 
@@ -225,7 +225,7 @@ export async function listerEmployes(): Promise<Employe[]> {
 /**
  * Crée un employé avec son compte local et son badge en une seule transaction.
  * Le mot de passe est haché (PBKDF2), le code d'activation et le jeton QR ne
- * sont conservés que sous forme d'empreintes SHA-256.
+ * sont conservés que sous forme d'empreintes SHA-256. Aucun code client.
  */
 export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCreationEmploye> {
   const nom = donnees.nom.trim();
@@ -236,10 +236,6 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
   if (!emailValide(email)) throw new Error("Adresse e-mail invalide.");
   const erreurMotDePasse = validerMotDePasse(donnees.password);
   if (erreurMotDePasse) throw new Error(erreurMotDePasse);
-
-  const licences = await query<{ code_client: string }>("SELECT code_client FROM licence LIMIT 1");
-  const codeClient = licences[0]?.code_client;
-  if (!codeClient) throw new Error("Aucune licence valide sur ce poste.");
 
   if (donnees.posteId) {
     const postes = await query<{ n: number }>(
@@ -254,7 +250,7 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
   const codeHash = await empreinteSha256(codeActivation);
   const jeton = octetsAleatoiresBase64url(32);
   const jetonHash = await empreinteSha256(jeton);
-  const payloadQr = `RHCL:${codeClient}:${jeton}`;
+  const payloadQr = `RHCL:${jeton}`;
   const matricule = genererMatricule();
   const id = globalThis.crypto.randomUUID();
   const maintenant = new Date().toISOString();

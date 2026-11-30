@@ -257,7 +257,7 @@ export default function Parametres() {
             </div>
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
               Colonnes A:I : Matricule, Employé, Poste, Type, Méthode, Identité, Statut, ID, Synchronisé le.
-              Seuls les pointages de la base locale sont exportés : ni code client, ni donnée de licence.
+              Seuls les pointages de la base locale sont exportés : aucun code client ni donnée de licence.
             </p>
           </section>
 
@@ -347,7 +347,7 @@ export default function Parametres() {
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
             <h2 className="font-semibold text-gray-900 dark:text-white">Sauvegarde locale</h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Le fichier `presence-local.db` contient la licence, les employés chiffrés et les pointages.
+              Le fichier `presence-local.db` contient la configuration du poste, les employés et les pointages.
               Conservez-le hors du poste : changer de domaine rend la base OPFS inaccessible sans restauration.
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-3">

@@ -18,9 +18,9 @@
 4. **`/api/*`** est proxifié sur `127.0.0.1:8787`, jamais mis en cache.
 
 Les modèles Caddy et nginx imposent aussi `Content-Type: text/javascript` pour `.mjs` et un
-fallback `index.html` pour les routes React. Voir `docs/DEPLOIEMENT-GRATUIT.md` pour le pas-à-pas
-de déploiement gratuit (démo Cloudflare Tunnel et hébergement durable Oracle Always Free).he, jamais exposé directement.
-5. **Aucune clé privée** dans `dist/` : `licence-private.pem` et `google-service-account.json` restent dans `server/data/`.
+fallback `index.html` pour les routes React. Pour Oracle Always Free, suivre `deploy/ORACLE.md`
+et `deploy/oracle/`. L'API reste liée à `127.0.0.1:8787`, jamais exposée directement.
+5. **Aucun secret** dans `dist/` : seul `google-service-account.json` reste dans `server/data/`.
 
 ## Démarrage rapide
 

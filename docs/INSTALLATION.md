@@ -1,3 +1,5 @@
+> ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+
 # RHConnect Lite — Installation et mise en production
 
 **Public** : intégrateur de la plateforme. **Périmètre** : `RHConnect Lite/` uniquement.

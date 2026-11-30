@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router";
 import { useSession } from "../../context/SessionContext";
 import { estInstalle } from "../../lib/config";
-import { query } from "../../lib/db";
-import { estBloque, verifierCode } from "../../lib/licence";
+import { estBloque } from "../../lib/etatPoste";
 import { synchroniserMaintenant } from "../../lib/sync";
 import EcranBlocage from "./EcranBlocage";
 
@@ -19,11 +18,10 @@ function Chargement() {
 }
 
 /**
- * Garde globale : poste non installé → wizard ; licence ou Sheets bloqués →
- * écran total, y compris pour la page de connexion et les paramètres.
+ * Garde globale : poste non installé → wizard ; contrôles locaux du poste
+ * (horloge et file de synchronisation) bloqués → écran total.
  *
- * La licence est revalidée au lancement et toutes les heures. En cas de perte
- * réseau, `verifierCode` retombe sur le dernier cache signé valide.
+ * Aucun code client n'est vérifié : la configuration Google Sheet suffit.
  */
 export function GardePoste() {
   const [charge, setCharge] = useState(true);
@@ -39,23 +37,12 @@ export function GardePoste() {
       return;
     }
 
-    const licences = await query<{ code_client: string }>("SELECT code_client FROM licence LIMIT 1");
-    const code = licences[0]?.code_client;
-    if (code) {
-      const resultat = await verifierCode(code, { persister: true });
-      if (!resultat.ok) {
-        setBlocage({ bloque: true, raison: resultat.raison, message: resultat.message });
-        setCharge(false);
-        return;
-      }
-    }
-
     const etat = await estBloque();
     setBlocage(etat);
     setCharge(false);
 
-    /* On ne synchronise qu'après le contrôle : sinon un ping pourrait
-       rafraîchir `derniere_connexion_sheets` avant le blocage 14 jours. */
+    /* On ne synchronise qu'après le contrôle local, pour ne jamais masquer
+       une horloge incohérente ou une file saturée. */
     if (!etat.bloque) {
       synchroniserMaintenant({ declencheur: "lancement" }).catch(() => undefined);
     }

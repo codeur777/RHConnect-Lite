@@ -1,7 +1,7 @@
 /** Écriture atomique des pointages vérifiés dans la base locale. */
 
 import { query, transaction, type EtapeTransaction } from "./db";
-import { verifierAntiTriche } from "./licence";
+import { etapeIncrementerFile, verifierAntiTriche } from "./etatPoste";
 
 export type TypePointage = "arrivee" | "pause" | "reprise" | "depart";
 export type MethodePointage = "visage" | "empreinte";
@@ -134,10 +134,7 @@ export async function enregistrerPointage(options: {
       sql: "INSERT INTO sync_queue (pointage_id, tentatives, dernier_erreur) VALUES (?, 0, '')",
       bind: [id],
     },
-    {
-      sql: "UPDATE licence SET compteur_non_sync = compteur_non_sync + 1",
-      bind: [],
-    },
+    etapeIncrementerFile(),
     {
       sql: `INSERT INTO journal (id, action, cible, detail, date)
             VALUES (?, 'pointage_enregistre', ?, ?, ?)`,

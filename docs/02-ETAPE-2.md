@@ -1,3 +1,5 @@
+> ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+
 # Étape 2 — Assistant de configuration initiale (3 étapes, transactionnel)
 
 **Statut** : implémentée et validée le 26 novembre 2026.

@@ -1,3 +1,5 @@
+> ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+
 # RHConnect Lite — déploiement gratuit (démo réelle et durable)
 
 **Public** : intégrateur qui veut montrer le kiosk en HTTPS public sans budget d’hébergement.

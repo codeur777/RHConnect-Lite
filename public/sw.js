@@ -2,10 +2,10 @@
  * Service worker RHConnect Lite.
  * - Navigation : réseau d'abord, puis shell mis en cache (tolérance hors ligne).
  * - Statique, WASM SQLite et modèles face-api : cache d'abord.
- * - API (/api/) : jamais mis en cache (licence et données fraîches).
+ * - API (/api/) : jamais mis en cache (configuration et données fraîches).
  */
 
-const CACHE = "rhconnect-lite-v8";
+const CACHE = "rhconnect-lite-v9";
 const SHELL = [
   "/",
   "/index.html",

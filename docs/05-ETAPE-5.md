@@ -1,3 +1,5 @@
+> ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+
 # Étape 5 — Synchronisation Sheets, anti-triche, export Excel et déploiement
 
 **Statut** : implémentée et validée le 26 novembre 2026 (intégration Google réelle non testable ici : proxy validé en mode `RHCL_SHEETS_TEST=1`).

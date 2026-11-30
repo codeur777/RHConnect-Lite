@@ -1,0 +1,111 @@
+name: Déployer sur Oracle Always Free
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+concurrency:
+  group: rhconnect-oracle-always-free
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le dépôt
+        uses: actions/checkout@v4
+
+      - name: Vérifier les secrets Oracle
+        id: oracle
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+          ORACLE_APP_DIR: ${{ secrets.ORACLE_APP_DIR }}
+        run: |
+          if [ -z "$ORACLE_HOST" ] || [ -z "$ORACLE_USER" ] || [ -z "$ORACLE_SSH_KEY" ] || [ -z "$ORACLE_APP_DIR" ]; then
+            echo "pret=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Secrets Oracle absents : déploiement ignoré (renseigner ORACLE_HOST, ORACLE_USER, ORACLE_SSH_KEY, ORACLE_APP_DIR)."
+          else
+            echo "pret=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Node.js 22+ et build Vite
+        if: steps.oracle.outputs.pret == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: npm ci + build
+        if: steps.oracle.outputs.pret == 'true'
+        run: |
+          npm ci
+          npm run build
+          test -f dist/index.html
+
+      - name: Préparer l'archive (aucun secret, aucun node_modules)
+        if: steps.oracle.outputs.pret == 'true'
+        run: |
+          tar -czf rhconnect-oracle.tgz \
+            --exclude='node_modules' \
+            --exclude='server/data' \
+            --exclude='.git' \
+            --exclude='.env*' \
+            --exclude='*.pem' \
+            --exclude='*service-account*.json' \
+            dist server package.json package-lock.json deploy/oracle
+
+          if tar -tzf rhconnect-oracle.tgz \
+              | grep -Eiq '(^|/)(server/data/|\.env|.*service-account.*\.json|.*\.pem)'; then
+            echo "Un secret ou données locales ont été détectés dans l'archive : arrêt." >&2
+            exit 1
+          fi
+          printf 'Archive : '; du -h rhconnect-oracle.tgz | cut -f1
+
+      - name: Configurer la clé SSH
+        if: steps.oracle.outputs.pret == 'true'
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_SSH_KEY: ${{ secrets.ORACLE_SSH_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$ORACLE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "$ORACLE_HOST" >> ~/.ssh/known_hosts
+
+      - name: Transférer puis configurer la VM
+        if: steps.oracle.outputs.pret == 'true'
+        env:
+          ORACLE_HOST: ${{ secrets.ORACLE_HOST }}
+          ORACLE_USER: ${{ secrets.ORACLE_USER }}
+          ORACLE_APP_DIR: ${{ secrets.ORACLE_APP_DIR }}
+        run: |
+          scp -o BatchMode=yes rhconnect-oracle.tgz \
+            "${ORACLE_USER}@${ORACLE_HOST}:/tmp/rhconnect-oracle.tgz"
+
+          ssh -o BatchMode=yes "${ORACLE_USER}@${ORACLE_HOST}" \
+            'bash -s' "$ORACLE_APP_DIR" "$ORACLE_HOST" <<'REMOTE'
+          set -Eeuo pipefail
+          APP_DIR="$1"
+          HOST="$2"
+          PAQUET=/tmp/rhconnect-oracle.tgz
+
+          [[ -f "$PAQUET" ]] || { echo "Archive distante absente." >&2; exit 1; }
+          [[ "$APP_DIR" == /* ]] || { echo "ORACLE_APP_DIR doit être absolu." >&2; exit 1; }
+
+          # server/data est exclu de l'archive : les données et le secret Google
+          # présents sur la VM sont préservés lors de l'extraction.
+          sudo install -d -m 0750 "$APP_DIR"
+          sudo tar -xzf "$PAQUET" -C "$APP_DIR"
+          sudo chmod +x "$APP_DIR/deploy/oracle/installer.sh"
+          sudo bash "$APP_DIR/deploy/oracle/installer.sh" "$HOST" "$APP_DIR"
+          rm -f "$PAQUET"
+
+          curl -fsS "https://$HOST/api/config/public" >/dev/null
+          echo "Déploiement terminé : https://$HOST"
+          REMOTE

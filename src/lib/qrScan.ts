@@ -41,7 +41,9 @@ export function scanQrDisponible(): boolean {
 }
 
 function estChargeRhcl(valeur: string): boolean {
-  return /^RHCL:[A-Z0-9][A-Z0-9-]{3,63}:[A-Za-z0-9_-]{20,100}$/.test(valeur.trim());
+  const segments = valeur.trim().split(":");
+  if (segments[0] !== "RHCL" || segments.length > 3) return false;
+  return /^[A-Za-z0-9_-]{20,100}$/.test(segments[segments.length - 1]);
 }
 
 async function decoderAvecJsQr(video: HTMLVideoElement): Promise<string | null> {

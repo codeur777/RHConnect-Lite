@@ -3,11 +3,11 @@
  *
  * - lot limité, retry avec backoff, déduplication par ID côté serveur ;
  * - aucune écriture locale si le serveur n'a pas confirmé l'écriture Sheets ;
- * - chaque réussite rafraîchit `derniere_connexion_sheets` (contrôle 14 jours).
+ * - chaque réussite rafraîchit `derniere_connexion_sheets` et l'horloge connue.
  */
 
-import { lireMeta, query, transaction, type EtapeTransaction } from "./db";
-import { etapeMeta } from "./licence";
+import { query, transaction, type EtapeTransaction } from "./db";
+import { etapesConnexion, lireEtatPoste } from "./etatPoste";
 import { statutMetier, type MethodePointage, type TypePointage } from "./pointages";
 
 export interface LigneFile {
@@ -106,15 +106,11 @@ export async function lireFileAttente(limite = 50): Promise<LigneFile[]> {
 }
 
 async function executerSync(tailleLot: number, declencheur: string): Promise<ResultatSync> {
-  const [configurations, licences] = await Promise.all([
-    query<{ spreadsheet_id: string; sheet_name: string }>(
-      "SELECT spreadsheet_id, sheet_name FROM configuration LIMIT 1",
-    ),
-    query<{ code_client: string }>("SELECT code_client FROM licence LIMIT 1"),
-  ]);
+  const configurations = await query<{ spreadsheet_id: string; sheet_name: string }>(
+    "SELECT spreadsheet_id, sheet_name FROM configuration LIMIT 1",
+  );
   const configuration = configurations[0];
-  const code = licences[0]?.code_client;
-  if (!configuration || !code) {
+  if (!configuration) {
     return { ok: false, message: "Poste non configuré : synchronisation impossible.", envoyes: 0, deja_synchronises: 0 };
   }
 
@@ -124,7 +120,7 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
   /* Même sans pointage en attente, on prouve la connexion au proxy Sheets. */
   if (!file.length) {
     try {
-      const reponse = await fetch(`/api/sheets/connexion?code=${encodeURIComponent(code)}`, {
+      const reponse = await fetch("/api/sheets/connexion", {
         cache: "no-store",
       });
       const corps = (await reponse.json().catch(() => ({}))) as ReponseServeur;
@@ -134,11 +130,16 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
       }
       const heureServeur = corps.heure_serveur || maintenant;
       await transaction([
-        ...etapesConnexion(code, heureServeur, maintenant, 0),
+        ...etapesConnexion(heureServeur, maintenant, 0),
         {
           sql: `INSERT INTO journal (id, action, cible, detail, date)
                 VALUES (?, 'sheets_ping', ?, ?, ?)`,
-          bind: [globalThis.crypto.randomUUID(), code, `declencheur=${declencheur}`, maintenant],
+          bind: [
+            globalThis.crypto.randomUUID(),
+            configuration.spreadsheet_id,
+            `declencheur=${declencheur}`,
+            maintenant,
+          ],
         },
       ]);
       return {
@@ -164,7 +165,6 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        code,
         pointages: file.map(pointage => ({
           id: pointage.id,
           horodatage: pointage.detected_at,
@@ -226,13 +226,13 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
       bind: [maintenant, id],
     });
   }
-  etapes.push(...etapesConnexion(code, heureServeur, maintenant, confirmes.size));
+  etapes.push(...etapesConnexion(heureServeur, maintenant, confirmes.size));
   etapes.push({
     sql: `INSERT INTO journal (id, action, cible, detail, date)
           VALUES (?, 'sheets_sync_ok', ?, ?, ?)`,
     bind: [
       globalThis.crypto.randomUUID(),
-      code,
+      configuration.spreadsheet_id,
       `${confirmes.size} ligne(s) · ${corps.mode || "sheet"} · declencheur=${declencheur}`,
       maintenant,
     ],
@@ -268,26 +268,6 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
     heure_serveur: heureServeur,
     mode: corps.mode,
   };
-}
-
-function etapesConnexion(
-  code: string,
-  heureServeur: string,
-  maintenant: string,
-  nombrePoints: number,
-): EtapeTransaction[] {
-  return [
-    {
-      sql: `UPDATE licence
-               SET derniere_connexion_sheets = ?,
-                   heure_serveur_sync = ?,
-                   date_max_vue = CASE WHEN ? > date_max_vue THEN ? ELSE date_max_vue END,
-                   compteur_non_sync = MAX(0, compteur_non_sync - ?)
-             WHERE code_client = ?`,
-      bind: [maintenant, heureServeur, heureServeur, heureServeur, nombrePoints, code],
-    },
-    etapeMeta("derniere_connexion_sheets", maintenant),
-  ];
 }
 
 async function marquerEchec(file: LigneFile[], erreur: string): Promise<void> {
@@ -327,18 +307,17 @@ export async function etatSynchronisation(): Promise<{
   derniere_connexion: string | null;
   compteur_non_sync: number;
 }> {
-  const [file, licence, meta] = await Promise.all([
+  const [file, etat] = await Promise.all([
     query<{ n: number; erreurs: number }>(
       `SELECT COUNT(*) AS n, SUM(CASE WHEN dernier_erreur <> '' THEN 1 ELSE 0 END) AS erreurs
          FROM sync_queue WHERE synced_at IS NULL`,
     ),
-    query<{ compteur_non_sync: number }>("SELECT compteur_non_sync FROM licence LIMIT 1"),
-    lireMeta("derniere_connexion_sheets"),
+    lireEtatPoste(),
   ]);
   return {
     en_attente: Number(file[0]?.n) || 0,
     en_erreur: Number(file[0]?.erreurs) || 0,
-    derniere_connexion: meta,
-    compteur_non_sync: Number(licence[0]?.compteur_non_sync) || 0,
+    derniere_connexion: etat.derniere_connexion_sheets,
+    compteur_non_sync: etat.compteur_non_sync,
   };
 }

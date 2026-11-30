@@ -1,3 +1,5 @@
+> ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+
 # RHConnect Lite — Architecture & plan de travail en 5 étapes
 
 > **Statut** : architecture validée. Les 5 étapes sont implémentées (voir `docs/01-ETAPE-1.md` à `docs/05-ETAPE-5.md`) ; détail déploiement dans `docs/INSTALLATION.md`, `docs/GUIDE-SHEETS.md` et `docs/RUNBOOK.md`.

@@ -1,8 +1,8 @@
-/** Configuration initiale du poste et test d'accès au Google Sheet du client. */
+/** Configuration initiale du poste et test d'accès au Google Sheet. */
 
 import { genererMatricule } from "./crypto";
 import { lireMeta, query, type EtapeTransaction } from "./db";
-import { etapeLicence, etapeMeta, type LicenceLocale } from "./licence";
+import { etapeMeta, etapesEtatInitial } from "./etatPoste";
 
 export type TypeAppareil = "mobile" | "pc" | "pc-empreinte";
 
@@ -21,14 +21,6 @@ export interface CompteServicePublic {
   mode_test: boolean;
 }
 
-/** Préconfiguration serveur issue de l'import Excel/CSV des codes clients. */
-export interface ConfigClient {
-  configure: boolean;
-  spreadsheet_id: string;
-  sheet_name: string;
-  type_appareil: TypeAppareil;
-}
-
 /** Accepte une URL Google Sheets ou un identifiant brut. */
 export function extraireSpreadsheetId(valeur: string): string {
   const texte = valeur.trim();
@@ -45,18 +37,8 @@ export async function lireConfigPublique(): Promise<CompteServicePublic> {
   return (await reponse.json()) as CompteServicePublic;
 }
 
-/** Lit la préconfiguration associée à un code (import Excel/CSV). */
-export async function lireConfigClient(code: string): Promise<ConfigClient | null> {
-  const reponse = await fetch(`/api/config/client?code=${encodeURIComponent(code)}`, {
-    cache: "no-store",
-  });
-  if (!reponse.ok) return null;
-  return (await reponse.json()) as ConfigClient;
-}
-
 /** Vérifie réellement l'accès en écriture au classeur via le proxy serveur. */
 export async function testerClasseur(
-  code: string,
   classeur: InformationsClasseur,
 ): Promise<{ ok: boolean; message: string }> {
   try {
@@ -64,7 +46,6 @@ export async function testerClasseur(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        code,
         spreadsheet_id: classeur.spreadsheetId,
         sheet_name: classeur.sheetName,
         type_appareil: classeur.typeAppareil,
@@ -110,25 +91,18 @@ export async function compteAdminExiste(): Promise<boolean> {
 
 /**
  * Construit l'unique transaction qui rend l'installation définitive.
- * Toutes les écritures (licence, configuration, Admin, meta, journal) sont
- * soit toutes appliquées, soit aucune.
+ * Toutes les écritures (configuration, Admin, meta, journal) sont soit toutes
+ * appliquées, soit aucune. Aucun code client n'intervient.
  */
 export function etapesInstallation(options: {
-  licence: LicenceLocale;
   classeur: InformationsClasseur;
   admin: { id: string; nom: string; prenom: string; email: string; sel: string; hash: string };
   maintenant: string;
 }): EtapeTransaction[] {
-  const { licence, classeur, admin, maintenant } = options;
+  const { classeur, admin, maintenant } = options;
   const matricule = genererMatricule();
 
-  const licenceAvecConnexion: LicenceLocale = {
-    ...licence,
-    derniere_connexion_sheets: maintenant,
-  };
-
   return [
-    etapeLicence(licenceAvecConnexion),
     {
       sql: `INSERT INTO configuration
               (id, spreadsheet_id, sheet_url, sheet_name, type_appareil, cree_le)
@@ -154,13 +128,12 @@ export function etapesInstallation(options: {
       bind: [admin.id, admin.nom, admin.prenom, matricule, admin.email, admin.hash, admin.sel, maintenant],
     },
     etapeMeta("etat_installation", "installe"),
-    etapeMeta("derniere_connexion_sheets", maintenant),
-    etapeMeta("derniere_verification_licence", licence.verifie_le),
+    ...etapesEtatInitial(maintenant),
     {
       sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'installation_complete', ?, ?, ?)",
       bind: [
         `${maintenant}-${admin.id}`,
-        licence.code,
+        classeur.spreadsheetId,
         `classeur=${classeur.spreadsheetId} · onglet=${classeur.sheetName} · appareil=${classeur.typeAppareil}`,
         maintenant,
       ],

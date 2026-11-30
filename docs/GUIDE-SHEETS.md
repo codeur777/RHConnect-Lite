@@ -1,3 +1,5 @@
+> ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+
 # RHConnect Lite — Guide Google Sheets
 
 **Public** : intégrateur + administrateur client. **Périmètre** : `RHConnect Lite/` uniquement.
@@ -12,7 +14,7 @@ Le navigateur **ne parle jamais directement à Google** et ne choisit pas le cla
 PWA → /api/pointages (notre serveur) → API Google Sheets (compte de service)
 ```
 
-La clé JSON du compte de service reste dans `server/data/google-service-account.json` (ou `GOOGLE_SERVICE_ACCOUNT_KEY`). Le classeur et l'onglet sont enregistrés côté serveur lors de `POST /api/sheets/test` (table `clients`) ; la PWA ne peut pas les modifier.
+La clé JSON du compte de service reste dans `server/data/google-service-account.json` (ou `GOOGLE_SERVICE_ACCOUNT_KEY`). Le classeur et l'onglet sont enregistrés côté serveur lors de `POST /api/sheets/test` (table `configuration`) ; la PWA ne peut pas les modifier.
 
 ---
 
@@ -31,7 +33,7 @@ La clé JSON du compte de service reste dans `server/data/google-service-account
                                             └────────┘
    ```
 
-Le wizard RHConnect Lite demande : code client, ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration.
+Le wizard RHConnect Lite demande : ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Aucun code client n'est demandé. Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration.
 
 ---
 
@@ -40,7 +42,7 @@ Le wizard RHConnect Lite demande : code client, ID du classeur, nom de l'onglet,
 | Colonne | En-tête | Contenu |
 |---|---|---|
 | A | `Horodatage` | ISO 8601 UTC du pointage |
-| B | `Code client` | licence signée |
+| B | `Poste` | libellé du poste de l'employé |
 | C | `Type` | `arrivee`, `pause`, `reprise`, `depart` |
 | D | `Méthode` | `visage`, `empreinte` |
 | E | `Identité` | `matricule — prénom nom — poste` |
@@ -85,15 +87,14 @@ Les colonnes H, I, J, K, L et M d'une ligne en retard reçoivent un **fond rouge
 |---|---|
 | `GET /api/config/public` | e-mail du compte de service, colonnes, `mode_test` |
 | `POST /api/sheets/test` | test d'écriture + enregistrement du classeur cible |
-| `GET /api/sheets/connexion?code=…` | ping (rafraîchit le compteur 14 jours sans écrire de ligne) |
+| `GET /api/sheets/connexion` | ping sans écriture de ligne |
 | `POST /api/pointages` | écriture par lot (max 100), déduplication par ID |
-| `GET /api/client/export?code=…` | lignes A:H déjà synchronisées |
+| `GET /api/client/export` | lignes A:H déjà synchronisées |
 
 Exemple de lot :
 
 ```json
 {
-  "code": "CLI-2026-0001",
   "pointages": [
     {
       "id": "4598af46-f96d-45e3-bc49-e7a1c48e67c8",
@@ -117,7 +118,7 @@ Réponse (extrait) :
   "deja_synchronises": [],
   "en_attente": [],
   "heure_serveur": "2026-11-26T22:58:28.437Z",
-  "colonnes": ["Horodatage", "Code client", "Type", "Méthode", "Identité", "Statut", "ID", "Synchronisé le"],
+  "colonnes": ["Horodatage", "Poste", "Type", "Méthode", "Identité", "Statut", "ID", "Synchronisé le"],
   "mode": "google"
 }
 ```

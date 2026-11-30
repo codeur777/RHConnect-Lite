@@ -10,7 +10,7 @@
 import sqlite3InitModule from "/vendor/sqlite/sqlite3.mjs";
 
 const NOM_BASE = "/presence-local.db";
-const SCHEMA_VERSION = "5";
+const SCHEMA_VERSION = "6";
 
 let sqlite3 = null;
 let poolUtil = null;
@@ -23,19 +23,6 @@ const SCHEMA = `
   CREATE TABLE IF NOT EXISTS meta (
     cle    TEXT PRIMARY KEY,
     valeur TEXT NOT NULL
-  );
-
-  CREATE TABLE IF NOT EXISTS licence (
-    code_client               TEXT PRIMARY KEY,
-    statut                    TEXT NOT NULL,
-    expire_le                 TEXT NOT NULL,
-    charge                    TEXT NOT NULL,
-    signature                 TEXT NOT NULL,
-    verifie_le                TEXT NOT NULL,
-    date_max_vue              TEXT NOT NULL,
-    heure_serveur_sync        TEXT,
-    compteur_non_sync         INTEGER NOT NULL DEFAULT 0,
-    derniere_connexion_sheets TEXT
   );
 
   CREATE TABLE IF NOT EXISTS configuration (
@@ -144,6 +131,37 @@ const SCHEMA = `
   );
 `;
 
+/**
+ * Migration v5 → v6 : l'ancien cache de licence est remplacé par de simples
+ * clés `meta`. Les données utiles (horloge, compteur, connexion Sheets) sont
+ * conservées ; la table `licence` et son code client disparaissent.
+ */
+function migrerDepuisLicence() {
+  const tables = db.selectObjects(
+    "SELECT name FROM sqlite_master WHERE type = 'table'",
+  ).map(ligne => ligne.name);
+  if (!tables.includes("licence")) return;
+
+  const anciennes = db.selectObjects("SELECT * FROM licence LIMIT 1");
+  const ligne = anciennes[0];
+  if (ligne) {
+    const paires = {
+      date_max_vue: ligne.date_max_vue,
+      heure_serveur_sync: ligne.heure_serveur_sync,
+      compteur_non_sync: String(ligne.compteur_non_sync ?? 0),
+      derniere_connexion_sheets: ligne.derniere_connexion_sheets,
+    };
+    for (const [cle, valeur] of Object.entries(paires)) {
+      if (valeur === null || valeur === undefined) continue;
+      db.exec({
+        sql: "INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+        bind: [cle, String(valeur)],
+      });
+    }
+  }
+  db.exec("DROP TABLE licence");
+}
+
 function migrer() {
   const colonnesFile = db.selectObjects("PRAGMA table_info(sync_queue)").map(ligne => ligne.name);
   if (!colonnesFile.includes("prochaine_tentative")) {
@@ -215,6 +233,7 @@ async function initialiser() {
   poolUtil = await sqlite3.installOpfsSAHPoolVfs({ name: "opfs-sahpool" });
   db = new poolUtil.OpfsSAHPoolDb(NOM_BASE);
   db.exec(SCHEMA);
+  migrerDepuisLicence();
   migrer();
 
   return {
@@ -316,7 +335,6 @@ async function traiter(message) {
         DELETE FROM utilisateurs;
         DELETE FROM postes;
         DELETE FROM configuration;
-        DELETE FROM licence;
         DELETE FROM meta WHERE cle <> 'schema_version';
       `);
       return { ok: true };
