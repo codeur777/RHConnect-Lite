@@ -15,6 +15,7 @@ import express from "express";
 import {
   configurerInstallation,
   enregistrerPointagesRecus,
+  hashJeton,
   idsDejaSynchronises,
   jetonValide,
   journaliser,
@@ -38,6 +39,9 @@ const EN_TETE_JETON = "x-rhconnect-installation";
 const app = express();
 
 app.disable("x-powered-by");
+/* Caddy est le seul proxy, sur loopback : req.ip doit être l'IP réelle du poste,
+   sinon les 100 clients partagent le même compteur de 20 requêtes/minute. */
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "1mb" }));
 app.use("/api", (_requete, reponse, suivant) => {
   reponse.set("Cache-Control", "no-store");
@@ -57,7 +61,12 @@ const FORMAT_ID =
 const STATUTS_POINTAGE = new Set(["present", "en_pause", "absent"]);
 
 function antiForceBrute(requete, reponse, suivant) {
-  const cle = requete.ip || "inconnu";
+  /* Le jeton d'installation identifie le poste : chaque client a son propre
+     compteur, même si plusieurs postes partagent la même IP publique (NAT). */
+  const jeton = String(requete.get(EN_TETE_JETON) || "").trim();
+  const cle = jetonValide(jeton)
+    ? `jeton:${hashJeton(jeton)}`
+    : `ip:${requete.ip || "inconnu"}`;
   const maintenant = Date.now();
   const etat = tentatives.get(cle) || { debut: maintenant, count: 0 };
   if (maintenant - etat.debut > FENETRE_MS) {
