@@ -181,6 +181,19 @@ https://rhconnect-lite.<compte>.workers.dev
 Ouvrez cette URL : `/` doit s’afficher sans session, et `/configurer` doit
 s’ouvrir automatiquement tant que le poste n’est pas configuré.
 
+### Déploiement actuel
+
+| Élément | Valeur |
+|---|---|
+| URL publique | `https://rhconnect-lite.walterfalisco.workers.dev` |
+| Compte | `Walterfalisco@gmail.com's Account` |
+| D1 | `rhconnect-lite` — `d9fecd15-5790-4da3-a801-4ea3a801f4df` (WEUR) |
+| Secret | `CLE_CHIFFREMENT` enregistré (valeur conservée hors du dépôt) |
+| Dernière vérification | 30/11/2026 : santé, COOP/COEP, absence de `304`, écriture puis suppression d’une ligne d’essai, pointage réel A:H + `Synthèse` |
+
+Après chaque `wrangler deploy`, la nouvelle version remplace la précédente :
+les secrets et la base D1 sont conservés.
+
 ### Domaine personnalisé (facultatif)
 
 Dans le tableau de bord Cloudflare : Workers & Pages → `rhconnect-lite` →
@@ -330,6 +343,7 @@ Les deux derniers sont servis sans revalidation conditionnelle pour éviter le
 | `installation_non_configuree` | Jeton inconnu du serveur | Refaire le test du classeur |
 | COOP/COEP absents | `_headers` non déployé | Vérifier `dist/_headers` après `npm run build` |
 | SQLite WASM ne démarre pas | Réponse 304 ou en-têtes manquants | Tester `/workers/sqlite-worker.js` (section 6.4) |
+| `No access to the specified resource` au déploiement | Token sans `Account → Workers Scripts → Edit` | Recréer le token avec ce droit, ou `npx wrangler login` |
 
 Pour suivre les erreurs en direct :
 
