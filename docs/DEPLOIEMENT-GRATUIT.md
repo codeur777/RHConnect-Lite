@@ -60,15 +60,15 @@ Cloudflared affiche alors :
 
 ```text
 Your quick Tunnel has been created! Visit it at:
-https://poultry-attending-salvation-municipality.trycloudflare.com
+https://mode-bestsellers-cleveland-objectives.trycloudflare.com
 ```
 
-Cette URL change à chaque redémarrage du tunnel : c’est une démo, pas une adresse durable.
+Cette URL change à chaque redémarrage du tunnel : c’est une démo, pas une adresse durable. L’ancienne URL `poultry-attending-salvation-municipality.trycloudflare.com` n’est plus valide après redémarrage du tunnel.
 
 ### 2.3 Contrôles obligatoires depuis l’URL publique
 
 ```powershell
-$u = 'https://poultry-attending-salvation-municipality.trycloudflare.com'
+$u = 'https://mode-bestsellers-cleveland-objectives.trycloudflare.com'
 $r = Invoke-WebRequest "$u/" -UseBasicParsing
 $r.Headers['Cross-Origin-Opener-Policy']   # same-origin
 $r.Headers['Cross-Origin-Embedder-Policy'] # require-corp
@@ -89,7 +89,7 @@ Dans le navigateur, `crossOriginIsolated` doit valoir `true` et `typeof SharedAr
 ### 2.4 Parcours à jouer sur le poste de démonstration
 
 1. Ouvrir l’URL publique dans un **profil navigateur neuf** : `/configurer` s’affiche.
-2. Saisir un code actif dédié au poste (ex. `RHCL-TEST-009`), pas le code du poste 1.
+2. Saisir un code actif dédié au poste (ex. `RHCL-2026-0003`), pas le code du poste 1. Les anciens codes `RHCL-TEST-008/009` sont expirés et `RHCL-IMPORT-001/002` ont été supprimés après les tests.
 3. Coller le lien du classeur ; dans « Nom de l’onglet (feuille) », saisir **`Sheet1`**, pas le nom du fichier.
 4. « Tester et continuer » doit répondre : *« Écriture validée ; la ligne d’essai a été supprimée. »*
 5. Créer le compte Admin, puis dans ⚙️ : créer un poste (07:30 / 12:00–14:00 / 17:30) et un employé.
@@ -102,6 +102,22 @@ Dans le navigateur, `crossOriginIsolated` doit valoir `true` et `typeof SharedAr
 - l’URL change à chaque redémarrage ;
 - un tunnel « nommé » avec URL fixe nécessite un domaine Cloudflare (payant) ;
 - ne jamais utiliser ce mode comme unique hébergement de production.
+
+### 2.6 Test multi-post effectué
+
+Le 30/11/2026, le parcours complet a été rejoué sur l’URL publique courante avec deux codes importés depuis Excel :
+
+| Vérification | Résultat |
+| --- | --- |
+| `RHCL-2026-0501` (code non importé) | `404` sur `/api/licence`, aucun enregistrement local |
+| `RHCL-2026-0001` | licence `ed25519-v1`, lien et onglet préremplis, écriture Google validée, Admin créé |
+| `RHCL-2026-0002` | licence `ed25519-v1`, lien et onglet préremplis, écriture Google validée, Admin créé |
+| Toast « Classeur préconfiguré… » | affiché en haut à droite |
+| `crossOriginIsolated` / `SharedArrayBuffer` | `true` / disponible |
+| Worker et WASM avec `If-None-Match` | `200`, `Cache-Control: no-store` |
+| `/api/config/public` | `mode_test:false`, 16 colonnes de synthèse |
+
+Chaque code est stocké côté serveur dans `registre.db` ; l’Excel des 500 codes n’est jamais servi aux postes.
 
 ---
 
