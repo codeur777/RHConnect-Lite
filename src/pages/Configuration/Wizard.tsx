@@ -347,7 +347,7 @@ export default function Wizard() {
             <h2 className="text-lg font-semibold">Étape 2 — Compte Admin</h2>
             <p className="text-sm text-gray-500 dark:text-gray-400">
               L'Admin est la seule personne qui administrera ce poste. Il créera ensuite les
-              employés avec leur e-mail et leur mot de passe.
+              employés avec leur nom, leur e-mail et leur poste : aucun mot de passe employé.
             </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Champ label="Nom" value={admin.nom} onChange={valeur => setAdmin({ ...admin, nom: valeur })} />

@@ -114,7 +114,7 @@ export interface ResultatConnexion {
   tentativesRestantes: number;
 }
 
-/** Connexion locale : e-mail + mot de passe haché, avec verrouillage temporaire. */
+/** Connexion locale de l'Admin : mot de passe haché et verrouillage temporaire. */
 export async function connecter(email: string, password: string): Promise<ResultatConnexion> {
   const minutes = resteVerrouille();
   if (minutes > 0) {
@@ -138,6 +138,18 @@ export async function connecter(email: string, password: string): Promise<Result
   ]);
 
   const utilisateur = lignes[0];
+
+  /* Les employés n'ont pas de mot de passe : ils pointent avec leur badge et
+     leur code d'activation. Seul le compte Admin ouvre une session. */
+  if (utilisateur && (utilisateur.role !== "admin" || !utilisateur.pass_hash || !utilisateur.sel)) {
+    return {
+      ok: false,
+      message:
+        "Ce compte employé n'a pas de mot de passe : utilisez votre badge sur l'écran de pointage.",
+      tentativesRestantes: Math.max(0, MAX_TENTATIVES - lireTentatives().count),
+    };
+  }
+
   const valide = utilisateur ? await verifierMotDePasse(password, utilisateur.sel, utilisateur.pass_hash) : false;
 
   if (!valide || !utilisateur) {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
+import { useNotifications } from "../../context/notifications";
 import { useToast } from "../../context/toast";
 import { AlertIcon, BellIcon, TrashBinIcon } from "../../icons";
 import {
@@ -19,6 +20,7 @@ function dateFr(valeur: string): string {
 /** Page Admin : retards réels, marqués comme lus, supprimés ou vidés. */
 export default function Notifications() {
   const toast = useToast();
+  const { actualiser } = useNotifications();
   const [notifications, setNotifications] = useState<RetardNotification[]>([]);
   const [chargement, setChargement] = useState(true);
   const [occupe, setOccupe] = useState(false);
@@ -39,7 +41,7 @@ export default function Notifications() {
     setOccupe(true);
     try {
       await action();
-      await recharger();
+      await Promise.all([recharger(), actualiser()]);
       toast.succes(message);
     } catch (erreur) {
       toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
@@ -105,7 +107,7 @@ export default function Notifications() {
           <article
             key={notification.id}
             className={`rounded-2xl bg-white p-5 shadow-sm dark:bg-gray-900 ${
-              notification.lu ? "opacity-70" : "border-l-4 border-red-500"
+              notification.lu ? "opacity-70" : ""
             }`}
           >
             <div className="flex flex-wrap items-start justify-between gap-4">

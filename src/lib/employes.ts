@@ -1,6 +1,5 @@
 /** Gestion locale des postes, des employés et de leurs badges QR. */
 
-import { hacherMotDePasse, validerMotDePasse } from "./auth";
 import { codeAleatoire6, empreinteSha256, genererMatricule, octetsAleatoiresBase64url } from "./crypto";
 import { journaliser, query, run, transaction } from "./db";
 
@@ -62,7 +61,6 @@ export interface NouvelEmploye {
   nom: string;
   prenom: string;
   email: string;
-  password: string;
   posteId: string | null;
 }
 
@@ -224,8 +222,10 @@ export async function listerEmployes(): Promise<Employe[]> {
 
 /**
  * Crée un employé avec son compte local et son badge en une seule transaction.
- * Le mot de passe est haché (PBKDF2), le code d'activation et le jeton QR ne
- * sont conservés que sous forme d'empreintes SHA-256. Aucun code client.
+ * Aucun mot de passe n'est demandé : l'employé pointe avec son QR et son code
+ * d'activation, tous deux conservés uniquement sous forme d'empreintes SHA-256.
+ * Les colonnes historiques `pass_hash` et `sel` restent vides pour les employés
+ * (le schéma local les exige encore) ; seul le compte Admin a un mot de passe.
  */
 export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCreationEmploye> {
   const nom = donnees.nom.trim();
@@ -234,8 +234,6 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
 
   if (!nom || !prenom) throw new Error("Le nom et le prénom sont obligatoires.");
   if (!emailValide(email)) throw new Error("Adresse e-mail invalide.");
-  const erreurMotDePasse = validerMotDePasse(donnees.password);
-  if (erreurMotDePasse) throw new Error(erreurMotDePasse);
 
   if (donnees.posteId) {
     const postes = await query<{ n: number }>(
@@ -245,7 +243,6 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
     if (!postes[0]?.n) throw new Error("Le poste sélectionné est introuvable ou désactivé.");
   }
 
-  const motsCles = await hacherMotDePasse(donnees.password);
   const codeActivation = codeAleatoire6();
   const codeHash = await empreinteSha256(codeActivation);
   const jeton = octetsAleatoiresBase64url(32);
@@ -262,7 +259,7 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
                 (id, nom, prenom, matricule, email, pass_hash, sel, role, poste_id,
                  statut_biometrie, code_activation_hash, actif, cree_le)
               VALUES (?, ?, ?, ?, ?, ?, ?, 'employe', ?, 'non_enrole', ?, 1, ?)`,
-        bind: [id, nom, prenom, matricule, email, motsCles.hash, motsCles.sel, donnees.posteId, codeHash, maintenant],
+        bind: [id, nom, prenom, matricule, email, "", "", donnees.posteId, codeHash, maintenant],
       },
       {
         sql: `INSERT INTO badges

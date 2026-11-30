@@ -34,6 +34,15 @@ export interface RetardNotification {
   lu: boolean;
 }
 
+/** Émis à chaque changement pour que le badge de l'en-tête suive la base en direct. */
+export const EVENEMENT_NOTIFICATIONS = "rhcl:notifications-modifiees";
+
+function notifierChangement(): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event(EVENEMENT_NOTIFICATIONS));
+  }
+}
+
 function minutesHoraire(valeur: string): number {
   const [heures, minutes] = valeur.split(":").map(Number);
   if (!Number.isFinite(heures) || !Number.isFinite(minutes)) return 0;
@@ -111,20 +120,17 @@ export async function actualiserNotificationsRetards(): Promise<number> {
   }
 
   if (!etapes.length) return 0;
-  /* Chaque INSERT est idempotent, mais on évite une transaction vide. */
-  for (const etape of etapes) await run(etape.sql, etape.bind);
-  return etapes.length;
+  /* Chaque INSERT est idempotent : on ne signale que les lignes réellement ajoutées. */
+  let ajoutees = 0;
+  for (const etape of etapes) {
+    const resultat = await run(etape.sql, etape.bind);
+    ajoutees += resultat.changes || 0;
+  }
+  if (ajoutees) notifierChangement();
+  return ajoutees;
 }
 
-/** Liste des notifications persistées, non lues en premier puis les plus récentes. */
-export async function listerNotifications(): Promise<RetardNotification[]> {
-  await actualiserNotificationsRetards();
-  const lignes = await query<NotificationLigne>(
-    `SELECT id, titre, detail, horodatage, retard_minutes, lu, cree_le
-       FROM notifications
-      ORDER BY lu ASC, cree_le DESC
-      LIMIT 100`,
-  );
+function convertir(lignes: NotificationLigne[]): RetardNotification[] {
   return lignes.map(ligne => ({
     id: ligne.id,
     titre: ligne.titre,
@@ -135,15 +141,48 @@ export async function listerNotifications(): Promise<RetardNotification[]> {
   }));
 }
 
+/** Toutes les notifications persistées, non lues en premier puis les plus récentes. */
+export async function listerNotifications(): Promise<RetardNotification[]> {
+  await actualiserNotificationsRetards();
+  const lignes = await query<NotificationLigne>(
+    `SELECT id, titre, detail, horodatage, retard_minutes, lu, cree_le
+       FROM notifications
+      ORDER BY lu ASC, cree_le DESC`,
+  );
+  return convertir(lignes);
+}
+
+/** Les N dernières notifications par date, pour le menu de l'en-tête. */
+export async function listerDernieresNotifications(limite = 3): Promise<RetardNotification[]> {
+  await actualiserNotificationsRetards();
+  const lignes = await query<NotificationLigne>(
+    `SELECT id, titre, detail, horodatage, retard_minutes, lu, cree_le
+       FROM notifications
+      ORDER BY horodatage DESC, cree_le DESC
+      LIMIT ?`,
+    [limite],
+  );
+  return convertir(lignes);
+}
+
+/** Nombre exact de notifications non lues : seule source du badge de l'en-tête. */
+export async function compterNotificationsNonLues(): Promise<number> {
+  await actualiserNotificationsRetards();
+  const lignes = await query<{ n: number }>("SELECT COUNT(*) AS n FROM notifications WHERE lu = 0");
+  return Number(lignes[0]?.n) || 0;
+}
+
 /** Conservé pour la cloche : les retards sont désormais persistés. */
 export const listerRetards = listerNotifications;
 
 export async function marquerNotificationLue(id: string): Promise<void> {
-  await run("UPDATE notifications SET lu = 1 WHERE id = ?", [id]);
+  const resultat = await run("UPDATE notifications SET lu = 1 WHERE id = ? AND lu = 0", [id]);
+  if (resultat.changes) notifierChangement();
 }
 
 export async function marquerToutesLues(): Promise<number> {
   const resultat = await run("UPDATE notifications SET lu = 1 WHERE lu = 0");
+  if (resultat.changes) notifierChangement();
   return resultat.changes || 0;
 }
 
@@ -152,6 +191,7 @@ export async function supprimerNotification(id: string): Promise<void> {
     { sql: "INSERT OR IGNORE INTO notifications_exclues (id) VALUES (?)", bind: [id] },
     { sql: "DELETE FROM notifications WHERE id = ?", bind: [id] },
   ]);
+  notifierChangement();
 }
 
 export async function viderNotifications(): Promise<void> {
@@ -159,4 +199,5 @@ export async function viderNotifications(): Promise<void> {
     { sql: "INSERT OR IGNORE INTO notifications_exclues (id) SELECT id FROM notifications" },
     { sql: "DELETE FROM notifications" },
   ]);
+  notifierChangement();
 }

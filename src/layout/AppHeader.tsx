@@ -65,21 +65,15 @@ const AppHeader: React.FC = () => {
             )}
           </button>
 
-          <Link to="/" className="lg:hidden" aria-label="RHConnect Lite — Accueil">
-            <img
-              className="dark:hidden"
-              src="/images/logo/logo.svg"
-              alt="RHConnect Lite"
-              width={140}
-              height={26}
-            />
-            <img
-              className="hidden dark:block"
-              src="/images/logo/logo-dark.svg"
-              alt="RHConnect Lite"
-              width={140}
-              height={26}
-            />
+          <Link
+            to="/"
+            className="flex items-center gap-2 lg:hidden"
+            aria-label="RHConnect Lite — Accueil"
+          >
+            <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
+            <span className="text-sm font-semibold text-gray-900 dark:text-white">
+              RHConnect Lite
+            </span>
           </Link>
 
           <button
@@ -104,7 +98,7 @@ const AppHeader: React.FC = () => {
           </button>
 
           <Link to="/" className="hidden items-center gap-2 lg:flex" aria-label="RHConnect Lite — Accueil">
-            <img src="/images/logo/logo-icon.svg" alt="" width={32} height={32} />
+            <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
             <span className="text-sm font-semibold text-gray-900 dark:text-white">RHConnect Lite</span>
           </Link>
         </div>

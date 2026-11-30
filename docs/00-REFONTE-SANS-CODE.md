@@ -15,6 +15,10 @@ code client, la licence Ed25519, le registre `clients` et les endpoints
 Aucun code n'est saisi, vérifié, stocké ou transmis. Il n'y a plus de blocage
 « licence », plus de réactivation par code et plus de préconfiguration par code.
 
+L'employé est créé avec son nom, son e-mail et son poste, **sans mot de passe** :
+il pointe avec le QR de son badge et son code d'activation remis en main propre.
+Seul le compte Admin possède un mot de passe et peut ouvrir une session.
+
 ## Plusieurs clients sur une seule API
 
 Une seule VM Oracle peut servir plusieurs clients. Chaque poste génère

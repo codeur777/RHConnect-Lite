@@ -15,7 +15,7 @@ import { genererQr } from "../../lib/qr";
 
 type Creation = ResultatCreationEmploye & { qr: string };
 
-const FORM_VIDE = { nom: "", prenom: "", email: "", password: "", posteId: "" };
+const FORM_VIDE = { nom: "", prenom: "", email: "", posteId: "" };
 
 /** Formulaire d'ajout d'un employé et remise de son badge : réservé au compte Admin. */
 export default function Employes() {
@@ -47,7 +47,6 @@ export default function Employes() {
         nom: form.nom,
         prenom: form.prenom,
         email: form.email,
-        password: form.password,
         posteId: form.posteId || null,
       });
       setCreation({ ...resultat, qr: await genererQr(resultat.payloadQr) });
@@ -125,15 +124,6 @@ export default function Employes() {
             placeholder="employé@entreprise.fr"
             value={form.email}
             onChange={evenement => setForm({ ...form, email: evenement.target.value })}
-            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-          />
-          <input
-            aria-label="Mot de passe de l'employé"
-            required
-            type="password"
-            placeholder="Mot de passe (12 caractères minimum)"
-            value={form.password}
-            onChange={evenement => setForm({ ...form, password: evenement.target.value })}
             className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
           />
           <select

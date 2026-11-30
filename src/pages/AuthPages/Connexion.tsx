@@ -4,7 +4,7 @@ import { useSession } from "../../context/SessionContext";
 import { useToast } from "../../context/toast";
 import { resteVerrouille } from "../../lib/auth";
 
-/** Connexion locale : seul l'Admin ou un employé créé par l'Admin peut entrer. */
+/** Connexion locale : seul le compte Admin possède un mot de passe. */
 export default function Connexion() {
   const { utilisateur, connecter } = useSession();
   const toast = useToast();
@@ -59,7 +59,8 @@ export default function Connexion() {
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-sm dark:bg-gray-900">
         <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Connexion</h1>
         <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-          Les comptes sont créés localement par l'Admin de ce poste.
+          Seul le compte Admin de ce poste se connecte ici. Les employés pointent
+          avec leur badge et leur code d'activation.
         </p>
 
         <form onSubmit={soumettre} className="mt-6 space-y-5">
@@ -95,8 +96,8 @@ export default function Connexion() {
         </form>
 
         <p className="mt-5 text-xs text-gray-500 dark:text-gray-400">
-          Après cinq échecs, la connexion est verrouillée pendant 15 minutes. Mot de passe oublié :
-          demandez la réinitialisation à l'Admin de ce poste.
+          Après cinq échecs, la connexion est verrouillée pendant 15 minutes.
+          Le mot de passe employé n'existe pas : le badge et le code remis en main propre suffisent.
         </p>
       </div>
     </div>

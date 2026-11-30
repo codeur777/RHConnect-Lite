@@ -15,13 +15,13 @@ La consigne contenait quelques tensions apparentes. Les décisions ci-dessous on
 
 | # | Tension dans la consigne | Décision proposée |
 |---|---|---|
-| 1 | « Suppression de l'éditeur et de l'administrateur configurateur » **mais** « le code client est créé par l'éditeur dans un registre en ligne » | Le registre en ligne est un **outil interne à nous** (côté plateforme), pas un rôle de la PWA client. Dans la PWA, on ne garde que **deux profils** : **Admin** (alias Superadmin, créé à l'installation) qui crée les employés avec leur e-mail et leur mot de passe, et **Employé** qui ne fait que pointer. Les rôles « éditeur » et « configurateur » disparaissent. |
+| 1 | « Suppression de l'éditeur et de l'administrateur configurateur » **mais** « le code client est créé par l'éditeur dans un registre en ligne » | Le registre en ligne est un **outil interne à nous** (côté plateforme), pas un rôle de la PWA client. Dans la PWA, on ne garde que **deux profils** : **Admin** (alias Superadmin, créé à l'installation) qui crée les employés avec leur e-mail et leur poste, et **Employé** qui ne fait que pointer avec son badge (aucun mot de passe employé). Les rôles « éditeur » et « configurateur » disparaissent. |
 | 2 | « PWA utilisable hors ligne » **mais** « l'application doit forcément être connectée » | **Connexion obligatoire à l'installation et à la configuration** (PWA, HTTPS, validation du code, test Sheet). Ensuite, **tolérance hors ligne** avec file locale SQLite, mais **blocage total à 14 jours** sans connexion Sheets réussie. |
 | 3 | « Écrit directement dans un Google Sheet » | Écriture **via un backend proxy** avec compte de service : la clé JSON reste sur notre serveur, jamais dans le navigateur. Le classeur appartient au client et nous est partagé en **Éditeur**. C'est la seule option « sérieuse et réelle ». |
 | 4 | « SQLite WASM ou IndexedDB » | **SQLite WASM + OPFS SAHPool dans un Web Worker**. Vrai fichier `.db`, exportable/importable. Limite connue : **une seule PWA ouverte par poste** sur la même origine. |
 | 5 | « Export Excel à partir des données enregistrées » | Export **côté client** (ExcelJS navigateur) pour fonctionner même hors ligne. Un export serveur est ajouté en complément à l'étape 5. |
 | 6 | Biométrie « visage + empreinte USB » | Le lecteur USB impose un **agent local** (étape 4). Le mobile utilise visage ou WebAuthn. Les modèles ne quittent jamais le poste. |
-| 7 | Rôles | **Deux profils seulement** (décision validée) : **Admin = Superadmin**, une seule et même personne créée à l'installation. Elle crée les employés (e-mail, mot de passe, poste, etc.) et peut tout administrer. L'**Employé** ne fait que pointer. Aucun admin limité, ni création d'administrateurs secondaires. |
+| 7 | Rôles | **Deux profils seulement** (décision validée) : **Admin = Superadmin**, une seule et même personne créée à l'installation. Elle crée les employés (e-mail, poste, etc.) et peut tout administrer. L'**Employé** ne fait que pointer. Aucun admin limité, ni création d'administrateurs secondaires. |
 
 ---
 
@@ -171,12 +171,12 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 2. Garde de routes React Router : `/admin` et `/employes` (Admin uniquement), `/pointage` (Admin et Employé). Il n'existe qu'un seul compte Admin.
 3. Crud **postes** (`postes`) : libellé, activation, utilisé comme `<select>` à la création d'employé.
 4. Crud **employés** : nom, prénom, matricule (unique), poste, génération automatique d'un **jeton aléatoire 32 octets** → QR encodé `RHCL:<code>:<jeton>` (`qrcode`) ; on ne stocke que `sha256(jeton)`. `statut_biometrie = 'non_enrole'`.
-5. L'Admin crée les **postes** et les **employés** (nom, prénom, e-mail, mot de passe, poste ; le matricule reste facultatif dans le schéma) ; aucun autre rôle n'est créable depuis la PWA.
+5. L'Admin crée les **postes** et les **employés** (nom, prénom, e-mail, poste ; le matricule reste facultatif dans le schéma) ; aucun mot de passe employé n'est demandé et aucun autre rôle n'est créable depuis la PWA.
 6. Écrans de lecture : `/employes/liste` (liste dédiée des employés, séparée du formulaire `/employes`), liste pointages, filtres par date/poste.
 
 **Fichiers** : `src/pages/Admin/*`, `src/components/employes/*`, `src/lib/{auth,employes,postes}.ts`, `src/components/common/RequireRole.tsx`.
 
-**✅ Critère de validation** : l'Admin crée un poste puis un employé avec son e-mail et son mot de passe ; l'employé se connecte et **ne voit que le pointage** (ni admin, ni licence, ni config) ; le QR du nouvel employé est scannable et son statut est `non_enrole`.
+**✅ Critère de validation** : l'Admin crée un poste puis un employé avec son e-mail et son poste, sans mot de passe ; le QR du nouvel employé est scannable et son statut est `non_enrole` ; seul l'Admin se connecte et voit l'administration.
 
 ---
 

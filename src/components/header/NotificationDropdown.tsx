@@ -1,43 +1,25 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { AlertIcon, BellIcon } from "../../icons";
+import { useNotifications } from "../../context/notifications";
 import { useSession } from "../../context/SessionContext";
-import { useToast } from "../../context/toast";
-import { listerNotifications, type RetardNotification } from "../../lib/notifications";
 import { Dropdown } from "../ui/dropdown/Dropdown";
 
-/** Notifications réelles : une entrée par arrivée enregistrée en retard. */
+/**
+ * Cloche de l'en-tête : compteur exact et trois dernières notifications.
+ * Les données viennent du contexte partagé avec la page Notifications.
+ */
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
-  const [retards, setRetards] = useState<RetardNotification[]>([]);
-  const [chargement, setChargement] = useState(false);
   const { utilisateur } = useSession();
-  const toast = useToast();
-
-  const actualiser = useCallback(async () => {
-    setChargement(true);
-    try {
-      setRetards(await listerNotifications());
-    } catch (e) {
-      toast.erreur(e instanceof Error ? e.message : String(e));
-    } finally {
-      setChargement(false);
-    }
-  }, [toast]);
+  const { nonLues, dernieres, actualiser } = useNotifications();
 
   useEffect(() => {
-    actualiser().catch(() => undefined);
-  }, [actualiser]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const intervalle = window.setInterval(() => actualiser().catch(() => undefined), 60_000);
-    return () => window.clearInterval(intervalle);
+    if (isOpen) actualiser().catch(() => undefined);
   }, [isOpen, actualiser]);
 
   const fermer = () => setIsOpen(false);
   const cible = utilisateur?.role === "admin" ? "/notifications" : "/pointage";
-  const nonLues = retards.filter(retard => !retard.lu).length;
 
   return (
     <div className="relative">
@@ -62,32 +44,34 @@ export default function NotificationDropdown() {
         className="flex max-h-[480px] w-[350px] flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark sm:w-[361px]"
       >
         <div className="flex items-center justify-between border-b border-gray-100 pb-3 dark:border-gray-700">
-          <h5 className="text-base font-semibold text-gray-800 dark:text-gray-200">
-            Notifications de retard
-          </h5>
+          <div>
+            <h5 className="text-base font-semibold text-gray-800 dark:text-gray-200">
+              Notifications de retard
+            </h5>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              {nonLues} non lue(s) · 3 dernières
+            </p>
+          </div>
           <button
             type="button"
-            onClick={() => setIsOpen(false)}
+            onClick={fermer}
             aria-label="Fermer les notifications"
             className="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
           >
             <svg className="fill-current" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M5.3 4.3a1 1 0 0 0-1.4 1.4L8.6 10 3.9 14.7a1 1 0 1 0 1.4 1.4L10 11.4l4.7 4.7a1 1 0 0 0 1.4-1.4L11.4 10l4.7-4.7a1 1 0 1 0-1.4-1.4L10 8.6 5.3 4.3Z" />
+              <path d="M5.3 4.3a1 1 0 0 0-1.4 1.4L8.6 10 3.9 14.7a1 1 0 1 0 1.4 1.4L10 11.4l4.7 4.7a1 1 0 0 0 1.4-1.4L11.4 10l4.7-4.7a1 1 0 0 0-1.4-1.4L10 8.6 5.3 4.3Z" />
             </svg>
           </button>
         </div>
 
-        {chargement && (
-          <p className="px-2 py-6 text-center text-sm text-gray-500">Lecture des retards…</p>
-        )}
-        {!chargement && !retards.length && (
+        {!dernieres.length && (
           <p className="px-2 py-6 text-center text-sm text-gray-500">
             Aucune notification de retard enregistrée.
           </p>
         )}
-        {!chargement && retards.length > 0 && (
+        {dernieres.length > 0 && (
           <ul className="overflow-y-auto">
-            {retards.map(retard => (
+            {dernieres.map(retard => (
               <li key={retard.id} className="border-b border-gray-100 dark:border-gray-800">
                 <div className="flex gap-3 px-2 py-3">
                   <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-300">

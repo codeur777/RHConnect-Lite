@@ -58,14 +58,12 @@ const AppSidebar: React.FC = () => {
       onMouseLeave={() => setIsHovered(false)}
     >
       <div className={`py-8 flex ${ouvert ? "justify-start" : "lg:justify-center"}`}>
-        <Link to="/">
-          {ouvert ? (
-            <>
-              <img className="dark:hidden" src="/images/logo/logo.svg" alt="RHConnect Lite" width={216} height={40} />
-              <img className="hidden dark:block" src="/images/logo/logo-dark.svg" alt="RHConnect Lite" width={216} height={40} />
-            </>
-          ) : (
-            <img src="/images/logo/logo-icon.svg" alt="RHConnect Lite" width={32} height={32} />
+        <Link to="/" className="flex items-center gap-2" aria-label="RHConnect Lite — Accueil">
+          <img src="/icons/icon-192.png" alt="RHConnect Lite" width={36} height={36} className="rounded-lg" />
+          {ouvert && (
+            <span className="text-base font-semibold text-gray-900 dark:text-white">
+              RHConnect Lite
+            </span>
           )}
         </Link>
       </div>
