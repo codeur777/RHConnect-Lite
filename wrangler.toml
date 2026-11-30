@@ -24,7 +24,7 @@ run_worker_first = ["/api/*", "/workers/*", "/vendor/sqlite/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "rhconnect-lite"
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "d9fecd15-5790-4da3-a801-4ea3a801f4df"
 migrations_dir = "worker/migrations"
 
 [vars]
