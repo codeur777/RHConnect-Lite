@@ -1,0 +1,344 @@
+/**
+ * RHConnect Lite — base locale réelle (SQLite WASM + OPFS SAHPool) dans un Web Worker.
+ *
+ * Tous les accès à la base passent par ce worker : l'OPFS SAHPool exige un
+ * Web Worker et une seule instance par origine (un seul onglet PWA à la fois).
+ *
+ * Protocole : { id, action, params } -> { id, ok, result } | { id, ok:false, error }
+ */
+
+import sqlite3InitModule from "/vendor/sqlite/sqlite3.mjs";
+
+const NOM_BASE = "/presence-local.db";
+const SCHEMA_VERSION = "5";
+
+let sqlite3 = null;
+let poolUtil = null;
+let db = null;
+let promesseInit = null;
+
+const SCHEMA = `
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE IF NOT EXISTS meta (
+    cle    TEXT PRIMARY KEY,
+    valeur TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS licence (
+    code_client               TEXT PRIMARY KEY,
+    statut                    TEXT NOT NULL,
+    expire_le                 TEXT NOT NULL,
+    charge                    TEXT NOT NULL,
+    signature                 TEXT NOT NULL,
+    verifie_le                TEXT NOT NULL,
+    date_max_vue              TEXT NOT NULL,
+    heure_serveur_sync        TEXT,
+    compteur_non_sync         INTEGER NOT NULL DEFAULT 0,
+    derniere_connexion_sheets TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS configuration (
+    id             INTEGER PRIMARY KEY CHECK (id = 1),
+    spreadsheet_id TEXT NOT NULL,
+    sheet_url      TEXT NOT NULL DEFAULT '',
+    sheet_name     TEXT NOT NULL,
+    type_appareil  TEXT NOT NULL CHECK (type_appareil IN ('mobile', 'pc', 'pc-empreinte')),
+    cree_le        TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS utilisateurs (
+    id                  TEXT PRIMARY KEY,
+    nom                 TEXT NOT NULL DEFAULT '',
+    prenom              TEXT NOT NULL DEFAULT '',
+    matricule           TEXT UNIQUE,
+    email               TEXT NOT NULL UNIQUE,
+    pass_hash           TEXT NOT NULL,
+    sel                 TEXT NOT NULL,
+    role                TEXT NOT NULL CHECK (role IN ('admin', 'employe')),
+    poste_id            TEXT REFERENCES postes(id),
+    statut_biometrie    TEXT NOT NULL DEFAULT 'non_enrole'
+                        CHECK (statut_biometrie IN ('non_enrole', 'enrole')),
+    code_activation_hash TEXT,
+    actif               INTEGER NOT NULL DEFAULT 1,
+    cree_le             TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS postes (
+    id            TEXT PRIMARY KEY,
+    libelle       TEXT NOT NULL UNIQUE,
+    heure_arrivee TEXT NOT NULL DEFAULT '07:30',
+    debut_pause   TEXT NOT NULL DEFAULT '12:00',
+    fin_pause     TEXT NOT NULL DEFAULT '14:00',
+    heure_depart  TEXT NOT NULL DEFAULT '17:30',
+    actif         INTEGER NOT NULL DEFAULT 1,
+    cree_le       TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS badges (
+    id             TEXT PRIMARY KEY,
+    utilisateur_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+    jeton_hash     TEXT NOT NULL UNIQUE,
+    payload_qr     TEXT NOT NULL,
+    actif          INTEGER NOT NULL DEFAULT 1,
+    cree_le        TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS biometries (
+    id             TEXT PRIMARY KEY,
+    utilisateur_id TEXT NOT NULL REFERENCES utilisateurs(id) ON DELETE CASCADE,
+    type           TEXT NOT NULL CHECK (type IN ('visage', 'empreinte')),
+    modele_chiffre TEXT NOT NULL,
+    iv             TEXT NOT NULL,
+    lecteur_id     TEXT NOT NULL DEFAULT '',
+    cree_le        TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS pointages (
+    id            TEXT PRIMARY KEY,
+    utilisateur_id TEXT NOT NULL REFERENCES utilisateurs(id),
+    type          TEXT NOT NULL CHECK (type IN ('arrivee', 'pause', 'reprise', 'depart')),
+    detected_at   TEXT NOT NULL,
+    methode       TEXT NOT NULL,
+    identite      TEXT NOT NULL DEFAULT '',
+    date_max_vue  TEXT NOT NULL,
+    statut_sync   TEXT NOT NULL DEFAULT 'en_attente'
+                  CHECK (statut_sync IN ('en_attente', 'sync', 'erreur')),
+    sheet_ligne_id TEXT,
+    cree_le       TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_pointages_date ON pointages(detected_at DESC);
+
+  CREATE TABLE IF NOT EXISTS sync_queue (
+    pointage_id        TEXT PRIMARY KEY REFERENCES pointages(id) ON DELETE CASCADE,
+    tentatives         INTEGER NOT NULL DEFAULT 0,
+    dernier_erreur     TEXT NOT NULL DEFAULT '',
+    synced_at          TEXT,
+    prochaine_tentative TEXT
+  );
+
+  CREATE TABLE IF NOT EXISTS journal (
+    id     TEXT PRIMARY KEY,
+    action TEXT NOT NULL,
+    cible  TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    date   TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_journal_date ON journal(date DESC);
+
+  /* Notifications persistantes : une ligne par retard constaté (id = pointage). */
+  CREATE TABLE IF NOT EXISTS notifications (
+    id             TEXT PRIMARY KEY,
+    titre          TEXT NOT NULL,
+    detail         TEXT NOT NULL DEFAULT '',
+    horodatage     TEXT NOT NULL,
+    retard_minutes INTEGER NOT NULL DEFAULT 0,
+    lu             INTEGER NOT NULL DEFAULT 0,
+    cree_le        TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_notifications_date ON notifications(cree_le DESC);
+
+  /* Ids supprimés volontairement : ils ne doivent pas réapparaître au rechargement. */
+  CREATE TABLE IF NOT EXISTS notifications_exclues (
+    id TEXT PRIMARY KEY
+  );
+`;
+
+function migrer() {
+  const colonnesFile = db.selectObjects("PRAGMA table_info(sync_queue)").map(ligne => ligne.name);
+  if (!colonnesFile.includes("prochaine_tentative")) {
+    db.exec("ALTER TABLE sync_queue ADD COLUMN prochaine_tentative TEXT");
+  }
+
+  /* Horaires par poste : ajout sur une base déjà installée sans perte de données. */
+  const colonnesPostes = db.selectObjects("PRAGMA table_info(postes)").map(ligne => ligne.name);
+  const horaires = {
+    heure_arrivee: "07:30",
+    debut_pause: "12:00",
+    fin_pause: "14:00",
+    heure_depart: "17:30",
+  };
+  for (const [colonne, valeur] of Object.entries(horaires)) {
+    if (!colonnesPostes.includes(colonne)) {
+      db.exec(
+        `ALTER TABLE postes ADD COLUMN ${colonne} TEXT NOT NULL DEFAULT '${valeur}'`,
+      );
+    }
+  }
+
+  /* Matricule automatique : attribution aux comptes existants et correction des pointages déjà écrits. */
+  db.exec(`
+    UPDATE utilisateurs
+       SET matricule = 'RHCL-' || strftime('%Y', 'now') || '-' || upper(hex(randomblob(6)))
+     WHERE matricule IS NULL OR trim(matricule) = '';
+  `);
+  db.exec(`
+    UPDATE pointages
+       SET identite = replace(identite, 'SANS-MATRICULE', u.matricule)
+      FROM utilisateurs u
+     WHERE pointages.utilisateur_id = u.id
+       AND pointages.identite LIKE 'SANS-MATRICULE%'
+       AND u.matricule IS NOT NULL
+       AND trim(u.matricule) <> '';
+  `);
+
+  db.exec({
+    sql: "INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
+    bind: ["schema_version", SCHEMA_VERSION],
+  });
+}
+
+async function initialiser() {
+  if (db) {
+    return {
+      version: sqlite3.version.libVersion,
+      base: NOM_BASE,
+      moteur: "SQLite WASM",
+      stockage: "OPFS SAHPool",
+      schema: SCHEMA_VERSION,
+    };
+  }
+
+  sqlite3 = await sqlite3InitModule({
+    locateFile: (fichier) => `/vendor/sqlite/${fichier}`,
+    print: () => {},
+    printErr: (message) => console.warn("[sqlite]", message),
+  });
+
+  if (!sqlite3.oo1) {
+    throw new Error("SQLite WASM n'a pas exposé l'API oo1 (version incompatible).");
+  }
+  if (!sqlite3.capi.sqlite3_libversion) {
+    throw new Error("SQLite WASM n'est pas initialisé.");
+  }
+
+  poolUtil = await sqlite3.installOpfsSAHPoolVfs({ name: "opfs-sahpool" });
+  db = new poolUtil.OpfsSAHPoolDb(NOM_BASE);
+  db.exec(SCHEMA);
+  migrer();
+
+  return {
+    version: sqlite3.version.libVersion,
+    base: NOM_BASE,
+    moteur: "SQLite WASM",
+    stockage: "OPFS SAHPool",
+    schema: SCHEMA_VERSION,
+  };
+}
+
+function lier(params) {
+  return Array.isArray(params.bind) ? params.bind : [];
+}
+
+async function traiter(message) {
+  const { action, params = {} } = message;
+
+  switch (action) {
+    case "init":
+      if (!promesseInit) {
+        promesseInit = initialiser().catch((erreur) => {
+          promesseInit = null;
+          throw erreur;
+        });
+      }
+      return promesseInit;
+
+    case "query":
+      await traiter({ action: "init" });
+      return db.selectObjects(params.sql, lier(params));
+
+    case "run":
+      await traiter({ action: "init" });
+      db.exec({ sql: params.sql, bind: lier(params) });
+      return { changes: db.changes() };
+
+    case "exec":
+      await traiter({ action: "init" });
+      db.exec(params.sql);
+      return { ok: true };
+
+    /**
+     * Transaction tout-ou-rien utilisée par le wizard de configuration.
+     * Un SAVEPOINT permet d'imbriquer sans casser une transaction en cours.
+     */
+    case "transaction": {
+      await traiter({ action: "init" });
+      const nom = `rhcl_${Math.random().toString(36).slice(2)}`;
+      const etapes = Array.isArray(params.sqls) ? params.sqls : [];
+      db.exec(`SAVEPOINT ${nom}`);
+      try {
+        for (const etape of etapes) {
+          db.exec({ sql: etape.sql, bind: Array.isArray(etape.bind) ? etape.bind : [] });
+        }
+        db.exec(`RELEASE ${nom}`);
+        return { ok: true, etapes: etapes.length };
+      } catch (erreur) {
+        try {
+          db.exec(`ROLLBACK TO ${nom}`);
+          db.exec(`RELEASE ${nom}`);
+        } catch {
+          // La base reste dans son état antérieur au SAVEPOINT.
+        }
+        throw erreur;
+      }
+    }
+
+    case "exportFile": {
+      await traiter({ action: "init" });
+      const octets = poolUtil.exportFile(NOM_BASE);
+      return { bytes: Array.from(octets), nom: "presence-local.db" };
+    }
+
+    case "importFile": {
+      const octets = new Uint8Array(params.bytes || []);
+      if (!octets.length) throw new Error("Fichier de base vide.");
+      if (db) {
+        db.close();
+        db = null;
+      }
+      poolUtil.importDb(NOM_BASE, octets);
+      db = new poolUtil.OpfsSAHPoolDb(NOM_BASE);
+      db.exec(SCHEMA);
+      migrer();
+      return { ok: true };
+    }
+
+    case "vider": {
+      await traiter({ action: "init" });
+      db.exec(`
+        DELETE FROM journal;
+        DELETE FROM sync_queue;
+        DELETE FROM pointages;
+        DELETE FROM notifications;
+        DELETE FROM notifications_exclues;
+        DELETE FROM biometries;
+        DELETE FROM badges;
+        DELETE FROM utilisateurs;
+        DELETE FROM postes;
+        DELETE FROM configuration;
+        DELETE FROM licence;
+        DELETE FROM meta WHERE cle <> 'schema_version';
+      `);
+      return { ok: true };
+    }
+
+    default:
+      throw new Error(`Action inconnue : ${action}`);
+  }
+}
+
+self.onmessage = async (evenement) => {
+  const message = evenement.data || {};
+  const { id } = message;
+
+  try {
+    const resultat = await traiter(message);
+    self.postMessage({ id, ok: true, result: resultat });
+  } catch (erreur) {
+    self.postMessage({
+      id,
+      ok: false,
+      error: String((erreur && erreur.message) || erreur),
+    });
+  }
+};

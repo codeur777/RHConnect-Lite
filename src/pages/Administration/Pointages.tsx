@@ -1,0 +1,144 @@
+import { useCallback, useEffect, useState } from "react";
+import { useToast } from "../../context/toast";
+import { DownloadIcon } from "../../icons";
+import { listerPointages, type Pointage } from "../../lib/employes";
+import { exporterPointagesXlsx } from "../../lib/export";
+import { synchroniserMaintenant } from "../../lib/sync";
+
+function dateFr(valeur: string | null) {
+  if (!valeur) return "—";
+  const date = new Date(valeur);
+  return Number.isNaN(date.getTime()) ? valeur : date.toLocaleString("fr-FR");
+}
+
+/** Consultation des pointages déjà enregistrés sur ce poste. */
+export default function Pointages() {
+  const toast = useToast();
+  const [pointages, setPointages] = useState<Pointage[]>([]);
+  const [occupe, setOccupe] = useState(false);
+
+  const actualiser = useCallback(() => {
+    listerPointages()
+      .then(setPointages)
+      .catch(e => toast.erreur(e instanceof Error ? e.message : String(e)));
+  }, [toast]);
+
+  useEffect(() => {
+    actualiser();
+  }, [actualiser]);
+
+  async function synchroniser() {
+    setOccupe(true);
+    try {
+      const resultat = await synchroniserMaintenant({ declencheur: "administration" });
+      if (/impossible|erreur|refus/i.test(resultat.message)) toast.erreur(resultat.message);
+      else if (/en attente|retard/i.test(resultat.message)) toast.attention(resultat.message);
+      else toast.succes(resultat.message);
+      actualiser();
+    } finally {
+      setOccupe(false);
+    }
+  }
+
+  async function exporter() {
+    setOccupe(true);
+    try {
+      const resultat = await exporterPointagesXlsx();
+      toast.succes(resultat.message);
+    } catch (erreur) {
+      toast.erreur(`Export impossible : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+    } finally {
+      setOccupe(false);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Pointages locaux</h1>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            Les 100 derniers pointages enregistrés sur ce poste, y compris hors ligne.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={synchroniser}
+            disabled={occupe}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          >
+            {occupe ? "Synchronisation…" : "Synchroniser maintenant"}
+          </button>
+          <button
+            type="button"
+            onClick={exporter}
+            disabled={occupe}
+            className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200 disabled:opacity-50"
+          >
+            <DownloadIcon className="size-4" aria-hidden="true" />
+            Exporter les pointages (.xlsx)
+          </button>
+        </div>
+      </header>
+
+      <section className="overflow-x-auto rounded-2xl bg-white shadow-sm dark:bg-gray-900">
+        <table className="w-full min-w-[1000px] text-left text-sm">
+          <thead className="border-b border-gray-200 text-xs uppercase text-gray-500 dark:border-gray-800 dark:text-gray-400">
+            <tr>
+              <th className="px-5 py-3">Horodatage</th>
+              <th className="px-5 py-3">Employé</th>
+              <th className="px-5 py-3">Type</th>
+              <th className="px-5 py-3">Méthode</th>
+              <th className="px-5 py-3">Identité</th>
+              <th className="px-5 py-3">Synchronisation</th>
+              <th className="px-5 py-3">Ligne Sheet</th>
+              <th className="px-5 py-3">ID</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+            {pointages.map(pointage => (
+              <tr key={pointage.id} className="text-gray-700 dark:text-gray-200">
+                <td className="px-5 py-3">{dateFr(pointage.detected_at)}</td>
+                <td className="px-5 py-3">
+                  {pointage.prenom} {pointage.nom}
+                </td>
+                <td className="px-5 py-3">{pointage.type}</td>
+                <td className="px-5 py-3">{pointage.methode}</td>
+                <td className="px-5 py-3">{pointage.identite || "—"}</td>
+                <td className="px-5 py-3">
+                  <span
+                    className={
+                      pointage.statut_sync === "sync"
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : pointage.statut_sync === "erreur"
+                          ? "text-red-600 dark:text-red-400"
+                          : "text-amber-600 dark:text-amber-400"
+                    }
+                  >
+                    {pointage.statut_sync}
+                  </span>
+                  {pointage.synced_at && (
+                    <span className="mt-1 block text-xs text-gray-400">{dateFr(pointage.synced_at)}</span>
+                  )}
+                  {pointage.dernier_erreur && (
+                    <span className="mt-1 block text-xs text-red-500">{pointage.dernier_erreur}</span>
+                  )}
+                </td>
+                <td className="px-5 py-3">{pointage.sheet_ligne_id ?? "—"}</td>
+                <td className="px-5 py-3 font-mono text-xs">{pointage.id}</td>
+              </tr>
+            ))}
+            {!pointages.length && (
+              <tr>
+                <td colSpan={8} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
+                  Aucun pointage enregistré pour le moment.
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </section>
+    </div>
+  );
+}

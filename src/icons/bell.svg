@@ -1,0 +1,15 @@
+<svg
+  className="size-5"
+  xmlns="http://www.w3.org/2000/svg"
+  width="20"
+  height="20"
+  viewBox="0 0 24 24"
+  fill="none"
+>
+  <path
+    fillRule="evenodd"
+    clipRule="evenodd"
+    d="M12 2.75a5.25 5.25 0 0 0-5.25 5.25v3.19l-1.54 2.56A1.5 1.5 0 0 0 6.45 16h11.1a1.5 1.5 0 0 0 1.24-2.25l-1.54-2.56V8A5.25 5.25 0 0 0 12 2.75Zm-3.75 5.25a3.75 3.75 0 0 1 7.5 0v3.56c0 .18.05.35.14.5l1.44 2.4H7.67l1.44-2.4a1 1 0 0 0 .14-.5V8ZM9.75 17.5a2.25 2.25 0 0 0 4.5 0h-4.5Z"
+    fill="currentColor"
+  />
+</svg>

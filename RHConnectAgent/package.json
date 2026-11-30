@@ -1,0 +1,14 @@
+{
+  "name": "rhconnect-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agent local Windows pour lecteur d'empreinte RHConnect Lite",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "set RHCL_ALLOW_SIMULATION=1&& node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

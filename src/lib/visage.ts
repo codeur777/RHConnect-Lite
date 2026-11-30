@@ -1,0 +1,195 @@
+/**
+ * Biométrie faciale locale : modèles face-api servis depuis `public/`, guidage
+ * en trois poses et détection de vivacité par angle de tête. Seuls les
+ * descripteurs 128-D sont conservés (chiffrés par `biometrie.ts`) : aucune
+ * image, aucune photo, aucun cadre vidéo n'est écrit sur le poste.
+ */
+
+import type { ModeleVisage } from "./biometrie";
+
+const CHEMIN_MODELLES = "/models/face-api";
+const TAILLE_ENTREE = 224;
+
+type FaceApi = typeof import("face-api.js");
+let faceApi: FaceApi | null = null;
+let promesseModeles: Promise<void> | null = null;
+
+async function obtenirFaceApi(): Promise<FaceApi> {
+  if (!faceApi) faceApi = await import("face-api.js");
+  return faceApi;
+}
+
+export function chargerModelesVisage(): Promise<void> {
+  if (!promesseModeles) {
+    promesseModeles = (async () => {
+      const api = await obtenirFaceApi();
+      await Promise.all([
+        api.nets.tinyFaceDetector.loadFromUri(CHEMIN_MODELLES),
+        api.nets.faceLandmark68Net.loadFromUri(CHEMIN_MODELLES),
+        api.nets.faceRecognitionNet.loadFromUri(CHEMIN_MODELLES),
+      ]);
+    })().catch(erreur => {
+      promesseModeles = null;
+      throw erreur;
+    });
+  }
+  return promesseModeles;
+}
+
+interface PointLandmark {
+  x: number;
+  y: number;
+}
+
+/** Angle approximatif du regard dans le plan horizontal, normalisé. */
+function angleTete(landmarks: {
+  getLeftEye(): PointLandmark[];
+  getRightEye(): PointLandmark[];
+  getNose(): PointLandmark[];
+}): number {
+  const oeilGauche = landmarks.getLeftEye();
+  const oeilDroit = landmarks.getRightEye();
+  const nez = landmarks.getNose();
+  if (!oeilGauche.length || !oeilDroit.length || !nez.length) return Number.NaN;
+
+  const moyenne = (points: PointLandmark[]): PointLandmark => ({
+    x: points.reduce((somme, point) => somme + point.x, 0) / points.length,
+    y: points.reduce((somme, point) => somme + point.y, 0) / points.length,
+  });
+  const gauche = moyenne(oeilGauche);
+  const droit = moyenne(oeilDroit);
+  const centre = { x: (gauche.x + droit.x) / 2, y: (gauche.y + droit.y) / 2 };
+  const ecart = Math.hypot(droit.x - gauche.x, droit.y - gauche.y);
+  if (ecart < 8) return Number.NaN;
+  return (nez[0].x - centre.x) / ecart;
+}
+
+interface Capture {
+  descripteur: number[];
+  angle: number;
+}
+
+async function ouvrirCamera(videoExterne?: HTMLVideoElement | null): Promise<{
+  video: HTMLVideoElement;
+  flux: MediaStream;
+  fermer: () => void;
+}> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    throw new Error("Caméra indisponible. Utilisez le navigateur de l'appareil en HTTPS.");
+  }
+  const flux = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 }, audio: false });
+  const video = videoExterne ?? document.createElement("video");
+  video.playsInline = true;
+  video.muted = true;
+  video.autoplay = true;
+  video.srcObject = flux;
+  await new Promise<void>((resolve, reject) => {
+    video.onloadedmetadata = () => resolve();
+    video.onerror = () => reject(new Error("Flux vidéo illisible."));
+  });
+  await video.play();
+  return {
+    video,
+    flux,
+    fermer: () => {
+      for (const piste of flux.getTracks()) piste.stop();
+      video.srcObject = null;
+      if (!videoExterne) video.remove();
+    },
+  };
+}
+
+async function detecter(api: FaceApi, video: HTMLVideoElement): Promise<Capture | null> {
+  const resultat = await api.detectSingleFace(video, new api.TinyFaceDetectorOptions({ inputSize: TAILLE_ENTREE }))
+    .withFaceLandmarks()
+    .withFaceDescriptor()
+    .run();
+  if (!resultat) return null;
+  return {
+    descripteur: Array.from(resultat.descriptor),
+    angle: angleTete(resultat.landmarks),
+  };
+}
+
+const POSES_ENROLEMENT = [
+  { consigne: "Regardez droit vers la caméra", min: -0.09, max: 0.09 },
+  { consigne: "Tournez doucement la tête vers la gauche", min: -0.32, max: -0.11 },
+  { consigne: "Tournez doucement la tête vers la droite", min: 0.11, max: 0.32 },
+] as const;
+
+/**
+ * Enrôlement : trois poses distinctes avec vivacité. La fonction échoue si les
+ * angles observés ne sont pas suffisamment différents (une photo ne peut pas
+ * satisfaire la consigne). Retourne uniquement 3 descripteurs 128-D.
+ */
+export async function capturerModeleVisage(
+  onEtape: (consigne: string) => void,
+  video?: HTMLVideoElement | null,
+): Promise<ModeleVisage> {
+  await chargerModelesVisage();
+  const api = await obtenirFaceApi();
+  const camera = await ouvrirCamera(video);
+  try {
+    const descripteurs: number[][] = [];
+    const angles: number[] = [];
+
+    for (const pose of POSES_ENROLEMENT) {
+      onEtape(pose.consigne);
+      const debut = Date.now();
+      let capture: Capture | null = null;
+      while (Date.now() - debut < 15_000) {
+        const detectee = await detecter(api, camera.video);
+        if (
+          detectee &&
+          detectee.descripteur.length === 128 &&
+          Number.isFinite(detectee.angle) &&
+          detectee.angle >= pose.min &&
+          detectee.angle <= pose.max
+        ) {
+          capture = detectee;
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 180));
+      }
+      if (!capture) throw new Error(`Pose non validée : ${pose.consigne}. Réessayez.`);
+      descripteurs.push(capture.descripteur);
+      angles.push(Number(capture.angle.toFixed(4)));
+    }
+
+    const amplitude = Math.max(...angles) - Math.min(...angles);
+    if (amplitude < 0.2) throw new Error("Vivacité insuffisante : les trois poses sont trop proches.");
+
+    return { type: "visage", descripteurs, angles };
+  } finally {
+    camera.fermer();
+  }
+}
+
+/** Vérification : un seul descripteur facial, visage centré, aucune image conservée. */
+export async function capturerDescripteurVerification(
+  onEtape: (consigne: string) => void,
+  video?: HTMLVideoElement | null,
+): Promise<number[]> {
+  await chargerModelesVisage();
+  const api = await obtenirFaceApi();
+  const camera = await ouvrirCamera(video);
+  try {
+    onEtape("Placez votre visage face à la caméra");
+    const debut = Date.now();
+    while (Date.now() - debut < 15_000) {
+      const capture = await detecter(api, camera.video);
+      if (
+        capture &&
+        capture.descripteur.length === 128 &&
+        Number.isFinite(capture.angle) &&
+        Math.abs(capture.angle) <= 0.16
+      ) {
+        return capture.descripteur;
+      }
+      await new Promise(resolve => setTimeout(resolve, 180));
+    }
+    throw new Error("Visage non détecté ou mal centré. Réessayez.");
+  } finally {
+    camera.fermer();
+  }
+}

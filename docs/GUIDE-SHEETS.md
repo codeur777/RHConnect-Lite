@@ -1,0 +1,158 @@
+# RHConnect Lite — Guide Google Sheets
+
+**Public** : intégrateur + administrateur client. **Périmètre** : `RHConnect Lite/` uniquement.
+
+---
+
+## 1. Principe
+
+Le navigateur **ne parle jamais directement à Google** et ne choisit pas le classeur cible :
+
+```text
+PWA → /api/pointages (notre serveur) → API Google Sheets (compte de service)
+```
+
+La clé JSON du compte de service reste dans `server/data/google-service-account.json` (ou `GOOGLE_SERVICE_ACCOUNT_KEY`). Le classeur et l'onglet sont enregistrés côté serveur lors de `POST /api/sheets/test` (table `clients`) ; la PWA ne peut pas les modifier.
+
+---
+
+## 2. Préparation côté Google
+
+1. Créer un projet Google Cloud.
+2. Acter l'API **Google Sheets API**.
+3. Créer un **compte de service** → générer une clé JSON.
+4. Copier le JSON dans `server/data/google-service-account.json` sur le serveur (hors `dist/`, hors dépôt, permissions 0600).
+5. Créer le classeur du client avec un onglet, par exemple `Pointages`.
+6. **Partager le classeur en écriture** avec l'e-mail du compte de service (`...@....iam.gserviceaccount.com`). Sans cela : HTTP 403 `sheet_inaccessible`.
+7. Récupérer l'ID dans l'URL :
+
+   ```text
+   https://docs.google.com/spreadsheets/d/1AbCdEf.../edit#gid=0
+                                            └────────┘
+   ```
+
+Le wizard RHConnect Lite demande : code client, ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration.
+
+---
+
+## 3. Colonnes figées A:H
+
+| Colonne | En-tête | Contenu |
+|---|---|---|
+| A | `Horodatage` | ISO 8601 UTC du pointage |
+| B | `Code client` | licence signée |
+| C | `Type` | `arrivee`, `pause`, `reprise`, `depart` |
+| D | `Méthode` | `visage`, `empreinte` |
+| E | `Identité` | `matricule — prénom nom — poste` |
+| F | `Statut` | **`present`**, **`en_pause`**, **`absent`** (statut métier) |
+| G | `ID` | UUID du pointage, clé de déduplication |
+| H | `Synchronisé le` | horodatage de l'écriture réussie |
+
+> Le statut de file local (`en_attente`, `sync`, `erreur`) ne va **jamais** dans la colonne F. Son état se lit dans la colonne H et dans l'export `.xlsx`.
+
+Toute valeur commençant par `=`, `+`, `-` ou `@` est préfixée d'une apostrophe (`'`), côté serveur et côté export, pour empêcher l'injection de formules. Exemple : `'=SUM(1+1)`.
+
+### Onglet « Synthèse » (lecture quotidienne)
+
+En plus du journal A:H, le serveur crée et alimente un second onglet nommé **`Synthèse`** (une ligne par employé et par jour). Il n'est pas nécessaire de le créer à la main.
+
+| Colonne | En-tête | Contenu |
+|---|---|---|
+| A | `Date` | date locale `AAAA-MM-JJ` du pointage |
+| B | `Employé` | prénom et nom |
+| C | `Département` | libellé du poste |
+| D | `Arrivée` | première arrivée locale |
+| E | `Début Pause` | heure locale de la pause |
+| F | `Fin Pause` | heure locale de la reprise |
+| G | `Départ` | dernier départ local |
+| H | `Statut` | `À l'heure` ou `EN RETARD` |
+| I | `Retard Arrivée (min)` | arrivée après `07:30` |
+| J | `Retard Pause (min)` | début de pause après `12:00` |
+| K | `Pause Courte (min)` | pause de moins de 120 minutes |
+| L | `Départ Anticipé (min)` | départ avant `17:30` |
+| M | `Total Retard (min)` | I + J + K + L |
+| N | `Heures travaillées` | temps travaillé hors pause, au format `HH:MM` |
+| O | `Matricule` | matricule automatique (conservé) |
+| P | `Méthodes` | `Arrivée : empreinte; Départ : visage` … (conservé) |
+
+Les colonnes H, I, J, K, L et M d'une ligne en retard reçoivent un **fond rouge** et un texte rouge gras. Les lignes existantes sont mises à jour (pas de doublon) ; clé de correspondance : `Date + Matricule`. Un ancien onglet à 11 colonnes est migré automatiquement à la première écriture.
+
+---
+
+## 4. Endpoints utiles
+
+| Route | Description |
+|---|---|
+| `GET /api/config/public` | e-mail du compte de service, colonnes, `mode_test` |
+| `POST /api/sheets/test` | test d'écriture + enregistrement du classeur cible |
+| `GET /api/sheets/connexion?code=…` | ping (rafraîchit le compteur 14 jours sans écrire de ligne) |
+| `POST /api/pointages` | écriture par lot (max 100), déduplication par ID |
+| `GET /api/client/export?code=…` | lignes A:H déjà synchronisées |
+
+Exemple de lot :
+
+```json
+{
+  "code": "CLI-2026-0001",
+  "pointages": [
+    {
+      "id": "4598af46-f96d-45e3-bc49-e7a1c48e67c8",
+      "horodatage": "2026-11-26T22:58:28.202Z",
+      "type": "arrivee",
+      "methode": "visage",
+      "identite": "RHCL-2026-4F3A9C21D8E0 — Claire Martin — Production",
+      "statut": "present",
+      "date_max_vue": "2026-11-26T22:58:11.370Z"
+    }
+  ]
+}
+```
+
+Réponse (extrait) :
+
+```json
+{
+  "ok": true,
+  "synchronises": [{ "id": "4598…", "sheet_ligne_id": 12 }],
+  "deja_synchronises": [],
+  "en_attente": [],
+  "heure_serveur": "2026-11-26T22:58:28.437Z",
+  "colonnes": ["Horodatage", "Code client", "Type", "Méthode", "Identité", "Statut", "ID", "Synchronisé le"],
+  "mode": "google"
+}
+```
+
+`mode` vaut `google` en production, `test-local` uniquement si `RHCL_SHEETS_TEST=1`. Dans ce dernier cas, `POST /api/pointages` répond **503 `mode_test_local`** : aucun ID n'est enregistré comme déjà synchronisé, aucun pointage n'est marqué « synchronisé » côté poste, et le compteur anti-triche n'est pas rafraîchi.
+
+---
+
+## 5. Déduplication et reprise
+
+- Le serveur conserve chaque ID reçu dans `pointages_recus`. Un ID déjà écrit est renvoyé dans `deja_synchronises` et **n'est pas réécrit**.
+- Si le navigateur envoie deux fois le même lot, la source de vérité reste le serveur ; la file locale est vidée pour les IDs confirmés ou déjà connus.
+- En cas de coupure réseau : les pointages restent dans `sync_queue`, avec `tentatives` et `prochaine_tentative`. Backoff : 2, 4, 8, 16 … 3600 secondes (plafond 1 h).
+- Si le classeur est supprimé ou le partage révoqué : `sheets_sync_echec` est journalisé, la file locale conservée, et le compteur 14 jours continue de descendre jusqu'au blocage total.
+
+---
+
+## 6. Quotas et bonnes pratiques
+
+- Lot recommandé : 50 pointages (maximum serveur 100). Un poste isolé n'écrit donc qu'une requête Sheets par lot.
+- Ne jamais partager le classeur avec les utilisateurs de la PWA : eux n'accèdent qu'au proxy.
+- Ne pas modifier les en-têtes A:H ni trier le classeur : les lignes sont ajoutées en fin d'onglet et l'ID en G sert de clé.
+- Surveiller `journal` côté serveur : `sheets_sync_echec`, `sheets_test_echec`, `export_serveur`.
+- Le mode `RHCL_SHEETS_TEST=1` est **interdit en production** : il n'ajoute aucune ligne réelle au classeur et refuse désormais explicitement les lots de pointages au lieu d'afficher « synchronisé ».
+
+---
+
+## 7. Dépannage rapide
+
+| Symptôme | Cause probable | Action |
+|---|---|---|
+| « synchronisé » mais aucune ligne dans le classeur | `RHCL_SHEETS_TEST=1` sur l'API (visible dans `GET /api/config/public` → `mode_test: true`) | déposer la clé JSON du compte de service, partager le classeur en Éditeur, redémarrer l'API sans cette variable |
+| Onglet introuvable | le champ « Nom de l'onglet » contient le nom du fichier (`PresenceRH`) au lieu de celui de la feuille (`Sheet1`) | saisir le nom de l'onglet, pas le nom du fichier |
+| `sheet_inaccessible` | classeur non partagé avec le compte de service, ID erroné, API désactivée | partager en écriture, vérifier l'ID et l'API |
+| `classeur_non_configure` | wizard non finalisé ou configuration perdue côté serveur | refaire `POST /api/sheets/test` |
+| `sheets_obsolete` | > 14 jours sans écriture/ping | voir `docs/RUNBOOK.md` § réactivation |
+| `pointage_invalide` | statut hors `present`/`en_pause`/`absent` ou horloge trop en avance | vérifier la version du client et l'heure du poste |
+| Formule visible dans la cellule | valeur légitime commençant par `=`/`+`/`-`/`@` | préfixe `'` attendu : ce n'est pas une erreur |

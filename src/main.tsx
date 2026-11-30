@@ -1,0 +1,32 @@
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import "./index.css";
+import "swiper/swiper-bundle.css";
+import "flatpickr/dist/flatpickr.css";
+import App from "./App.tsx";
+import ToastProvider from "./components/common/ToastProvider.tsx";
+import { AppWrapper } from "./components/common/PageMeta.tsx";
+import { SessionProvider } from "./context/SessionContext.tsx";
+import { ThemeProvider } from "./context/ThemeContext.tsx";
+
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(erreur => {
+      console.error("Enregistrement du service worker impossible :", erreur);
+    });
+  });
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <ToastProvider>
+      <ThemeProvider>
+        <SessionProvider>
+          <AppWrapper>
+            <App />
+          </AppWrapper>
+        </SessionProvider>
+      </ThemeProvider>
+    </ToastProvider>
+  </StrictMode>,
+);

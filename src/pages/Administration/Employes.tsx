@@ -1,0 +1,164 @@
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import BadgeCarte from "../../components/common/BadgeCarte";
+import { ListIcon, PlusIcon } from "../../icons";
+import { useSession } from "../../context/SessionContext";
+import { useToast } from "../../context/toast";
+import {
+  creerEmploye,
+  listerEmployes,
+  listerPostes,
+  type Poste,
+  type ResultatCreationEmploye,
+} from "../../lib/employes";
+import { genererQr } from "../../lib/qr";
+
+type Creation = ResultatCreationEmploye & { qr: string };
+
+const FORM_VIDE = { nom: "", prenom: "", email: "", password: "", posteId: "" };
+
+/** Formulaire d'ajout d'un employé et remise de son badge : réservé au compte Admin. */
+export default function Employes() {
+  const { utilisateur } = useSession();
+  const toast = useToast();
+  const [postes, setPostes] = useState<Poste[]>([]);
+  const [nombreEmployes, setNombreEmployes] = useState(0);
+  const [form, setForm] = useState({ ...FORM_VIDE });
+  const [creation, setCreation] = useState<Creation | null>(null);
+  const [occupe, setOccupe] = useState(false);
+
+  const recharger = useCallback(async () => {
+    const [listePostes, listeEmployes] = await Promise.all([listerPostes(), listerEmployes()]);
+    setPostes(listePostes);
+    setNombreEmployes(listeEmployes.length);
+  }, []);
+
+  useEffect(() => {
+    recharger().catch(erreur =>
+      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur)),
+    );
+  }, [recharger, toast]);
+
+  const creer = async (evenement: FormEvent) => {
+    evenement.preventDefault();
+    setOccupe(true);
+    try {
+      const resultat = await creerEmploye({
+        nom: form.nom,
+        prenom: form.prenom,
+        email: form.email,
+        password: form.password,
+        posteId: form.posteId || null,
+      });
+      setCreation({ ...resultat, qr: await genererQr(resultat.payloadQr) });
+      setForm({ ...FORM_VIDE });
+      await recharger();
+      toast.succes(
+        `Employé ${resultat.prenom} ${resultat.nom} créé. Remettez le QR et le code d'activation en main propre.`,
+      );
+    } catch (erreur) {
+      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } finally {
+      setOccupe(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Ajouter un employé</h1>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            Connecté en tant qu'Admin : {utilisateur?.prenom} {utilisateur?.nom}. Ce poste compte{" "}
+            {nombreEmployes} employé(s).
+          </p>
+        </div>
+        <Link
+          to="/employes/liste"
+          className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+        >
+          <ListIcon className="size-4" aria-hidden="true" />
+          Voir la liste des employés
+        </Link>
+      </header>
+
+      {creation && (
+        <div className="space-y-3">
+          <BadgeCarte
+            prenom={creation.prenom}
+            nom={creation.nom}
+            matricule={creation.matricule}
+            qr={creation.qr}
+            codeActivation={creation.codeActivation}
+            payloadQr={creation.payloadQr}
+          />
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Statut biométrie initial : <strong>non_enrole</strong>. Le badge reste affiché ici jusqu'à
+            la création d'un nouvel employé.
+          </p>
+        </div>
+      )}
+
+      <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
+        <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Créer un employé</h2>
+        <form onSubmit={creer} className="mt-4 grid gap-4 sm:grid-cols-2">
+          <input
+            aria-label="Nom de l'employé"
+            required
+            placeholder="Nom"
+            value={form.nom}
+            onChange={evenement => setForm({ ...form, nom: evenement.target.value })}
+            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          />
+          <input
+            aria-label="Prénom de l'employé"
+            required
+            placeholder="Prénom"
+            value={form.prenom}
+            onChange={evenement => setForm({ ...form, prenom: evenement.target.value })}
+            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          />
+          <input
+            aria-label="E-mail de l'employé"
+            required
+            type="email"
+            placeholder="employé@entreprise.fr"
+            value={form.email}
+            onChange={evenement => setForm({ ...form, email: evenement.target.value })}
+            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          />
+          <input
+            aria-label="Mot de passe de l'employé"
+            required
+            type="password"
+            placeholder="Mot de passe (12 caractères minimum)"
+            value={form.password}
+            onChange={evenement => setForm({ ...form, password: evenement.target.value })}
+            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          />
+          <select
+            aria-label="Poste de l'employé"
+            value={form.posteId}
+            onChange={evenement => setForm({ ...form, posteId: evenement.target.value })}
+            className="rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+          >
+            <option value="">Sans poste</option>
+            {postes.filter(poste => poste.actif).map(poste => (
+              <option key={poste.id} value={poste.id}>
+                {poste.libelle}
+              </option>
+            ))}
+          </select>
+          <button
+            type="submit"
+            disabled={occupe}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-6 py-3 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
+          >
+            <PlusIcon className="size-4" aria-hidden="true" />
+            {occupe ? "Création…" : "Créer l'employé et son badge"}
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}
