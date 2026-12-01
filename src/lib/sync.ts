@@ -296,10 +296,36 @@ export function synchroniserMaintenant({
   declencheur = "manuel",
 }: { tailleLot?: number; declencheur?: string } = {}): Promise<ResultatSync> {
   if (synchronisationEnCours) return synchronisationEnCours;
-  synchronisationEnCours = executerSync(tailleLot, declencheur).finally(() => {
-    synchronisationEnCours = null;
-  });
+  synchronisationEnCours = executerSync(tailleLot, declencheur)
+    .then(resultat => {
+      /* Succès ou échec, la file a pu changer : le bandeau et les écrans
+         d'administration se rafraîchissent sans attendre leur minuteur. */
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("rhcl:file-change"));
+      }
+      return resultat;
+    })
+    .finally(() => {
+      synchronisationEnCours = null;
+    });
   return synchronisationEnCours;
+}
+
+/**
+ * Compte les pointages encore présents dans la file locale, sans tenir compte
+ * du délai de backoff : c'est le chiffre affiché au personnel (« 3 pointages
+ * en attente »). Requête locale, aucun appel réseau.
+ */
+export async function etatFileLocale(): Promise<{ en_attente: number; en_erreur: number }> {
+  const lignes = await query<{ n: number; e: number }>(
+    `SELECT COUNT(*) AS n,
+            SUM(CASE WHEN dernier_erreur <> '' THEN 1 ELSE 0 END) AS e
+       FROM sync_queue WHERE synced_at IS NULL`,
+  );
+  return {
+    en_attente: Number(lignes[0]?.n) || 0,
+    en_erreur: Number(lignes[0]?.e) || 0,
+  };
 }
 
 /** État affiché dans les paramètres Admin. */
@@ -309,16 +335,10 @@ export async function etatSynchronisation(): Promise<{
   derniere_connexion: string | null;
   compteur_non_sync: number;
 }> {
-  const [file, etat] = await Promise.all([
-    query<{ n: number; erreurs: number }>(
-      `SELECT COUNT(*) AS n, SUM(CASE WHEN dernier_erreur <> '' THEN 1 ELSE 0 END) AS erreurs
-         FROM sync_queue WHERE synced_at IS NULL`,
-    ),
-    lireEtatPoste(),
-  ]);
+  const [file, etat] = await Promise.all([etatFileLocale(), lireEtatPoste()]);
   return {
-    en_attente: Number(file[0]?.n) || 0,
-    en_erreur: Number(file[0]?.erreurs) || 0,
+    en_attente: file.en_attente,
+    en_erreur: file.en_erreur,
     derniere_connexion: etat.derniere_connexion_sheets,
     compteur_non_sync: etat.compteur_non_sync,
   };

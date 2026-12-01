@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, Outlet } from "react-router";
+import { FileProvider } from "../../context/FileContext";
 import { useSession } from "../../context/SessionContext";
 import { estInstalle } from "../../lib/config";
 import { estBloque } from "../../lib/etatPoste";
@@ -80,7 +81,11 @@ export function GardePoste() {
       />
     );
   }
-  return <Outlet />;
+  return (
+    <FileProvider>
+      <Outlet />
+    </FileProvider>
+  );
 }
 
 /** Garde des rôles : les droits sont relus depuis la base à chaque ouverture. */

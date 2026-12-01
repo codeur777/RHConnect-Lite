@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CameraIcon, FingerprintIcon, UserCircleIcon } from "../../icons";
 import AccesAdministration from "../../components/common/AccesAdministration";
+import BandeauSynchronisation from "../../components/pointage/BandeauSynchronisation";
 import FloatingActions from "../../components/pointage/FloatingActions";
+import { useFile } from "../../context/FileContext";
 import { useSession } from "../../context/SessionContext";
 import { useToast } from "../../context/toast";
 import {
@@ -76,6 +78,7 @@ function libelleMethode(methode: Methode): string {
 /** `kiosque` = écran d'entrée du service, accessible sans session ouverte. */
 export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const { utilisateur, deconnecter } = useSession();
+  const { rafraichir: rafraichirFile } = useFile();
   const toast = useToast();
   const [saisieQr, setSaisieQr] = useState("");
   const [employe, setEmploye] = useState<EmployeBadge | null>(null);
@@ -378,6 +381,8 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     if (!resultat.ok || !resultat.pointage) throw new Error(resultat.message);
     setDernierPointage(resultat.pointage);
     reinitialiser();
+    /* Le bandeau doit afficher le nouveau pointage sans attendre son minuteur. */
+    rafraichirFile().catch(() => undefined);
 
     /* Une arrivée tardive devient immédiatement une notification Admin. */
     try {
@@ -535,6 +540,8 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
           : "space-y-6 pb-10"
       }
     >
+      <BandeauSynchronisation />
+
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">

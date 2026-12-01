@@ -272,6 +272,8 @@ supprime `ETag` et `Last-Modified` pour empêcher toute revalidation future.
 | Pointer hors connexion ? | **Oui.** Le pointage écrit dans SQLite local (OPFS) et dans la file `sync_queue`. Aucun appel réseau n’est nécessaire. |
 | L’application démarre-t-elle hors connexion ? | **Oui**, après une visite en ligne. Le service worker met en cache le shell, **tous les bundles hachés** (via `dist/precache-manifest.json`), le worker SQLite, le WASM et les modèles face-api. |
 | Le pointage est-il perdu ? | **Non.** Il reste en file locale et part au retour du réseau (au lancement, toutes les heures, et sur l’événement `online`). |
+| Comment le personnel le sait-il ? | Un **bandeau d’état** s’affiche en haut de l’écran de pointage : « Hors connexion — 3 pointages en attente » hors ligne, ou « 3 pointages en attente » en ligne. Il indique aussi les échecs et propose « Synchroniser maintenant » dès que le réseau est revenu. Le compteur vient de `sync_queue WHERE synced_at IS NULL` (lecture SQLite locale, polling 20 s + événements `online`/`offline`/`focus`/`rhcl:file-change`). |
+| Fermeture de l’onglet avec des pointages non synchronisés ? | Chrome affiche une **confirmation de fermeture** (`beforeunload`), car les lignes ne sont encore que dans la base locale. Le texte du dialogue est imposé par le navigateur. L’avertissement est retiré dès que la file est vide. |
 | Limite hors connexion | **50 pointages non synchronisés** : au-delà, l’écran de pointage se bloque jusqu’à une synchronisation réussie. |
 | Anti-triche | L’horloge du poste ne peut pas reculer de plus de 5 minutes par rapport à la dernière heure serveur connue. |
 | Après extinction du PC ? | **Oui**, la base OPFS est sur disque : elle survit à la fermeture du navigateur et au redémarrage du poste. |
@@ -285,8 +287,11 @@ Vérification manuelle :
    le WASM et les modèles face-api.
 3. DevTools → *Network* → *Offline*, puis rechargez : l’écran de pointage doit
    s’afficher, pas de page blanche.
-4. Pointez : la ligne apparaît dans **Pointages** (statut « en attente ») et
-   part dans le Sheet dès le retour du réseau.
+4. Pointez : le bandeau indique « Hors connexion — 1 pointage en attente »
+   sans quitter l’écran de pointage. La ligne apparaît aussi dans **Pointages**
+   (statut « en attente ») et part dans le Sheet dès le retour du réseau.
+5. Tentez de fermer l’onglet : Chrome demande confirmation. Le bandeau
+   disparaît et l’avertissement cesse dès que la file locale est vide.
 
 ---
 
