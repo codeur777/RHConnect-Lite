@@ -264,6 +264,30 @@ supprime `ETag` et `Last-Modified` pour empêcher toute revalidation future.
 5. Avec un jeton valide mais non configuré :
    `403 installation_non_configuree`.
 
+### 6.6 Fonctionnement hors connexion
+
+| Question | Réponse |
+|---|---|
+| Configurer le classeur hors connexion ? | **Non.** Le wizard teste réellement l’écriture Google (`POST /api/sheets/test`). La configuration se fait une fois, en ligne. |
+| Pointer hors connexion ? | **Oui.** Le pointage écrit dans SQLite local (OPFS) et dans la file `sync_queue`. Aucun appel réseau n’est nécessaire. |
+| L’application démarre-t-elle hors connexion ? | **Oui**, après une visite en ligne. Le service worker met en cache le shell, **tous les bundles hachés** (via `dist/precache-manifest.json`), le worker SQLite, le WASM et les modèles face-api. |
+| Le pointage est-il perdu ? | **Non.** Il reste en file locale et part au retour du réseau (au lancement, toutes les heures, et sur l’événement `online`). |
+| Limite hors connexion | **50 pointages non synchronisés** : au-delà, l’écran de pointage se bloque jusqu’à une synchronisation réussie. |
+| Anti-triche | L’horloge du poste ne peut pas reculer de plus de 5 minutes par rapport à la dernière heure serveur connue. |
+| Après extinction du PC ? | **Oui**, la base OPFS est sur disque : elle survit à la fermeture du navigateur et au redémarrage du poste. |
+| Risque restant | L’application demande `navigator.storage.persist()`. Si Chrome refuse (poste peu utilisé, stockage très bas), la base locale peut être évincée. Sauvegarde : export/import du fichier `.db` dans **Paramètres**. |
+
+Vérification manuelle :
+
+1. Ouvrez l’URL une fois en ligne, laissez le service worker s’installer.
+2. DevTools → *Application* → *Cache Storage* : `rhconnect-lite-v11` doit lister
+   `/assets/index-*.js`, `index-*.css`, le chunk `jsQR-*.js`, le worker SQLite,
+   le WASM et les modèles face-api.
+3. DevTools → *Network* → *Offline*, puis rechargez : l’écran de pointage doit
+   s’afficher, pas de page blanche.
+4. Pointez : la ligne apparaît dans **Pointages** (statut « en attente ») et
+   part dans le Sheet dès le retour du réseau.
+
 ---
 
 ## 7. Fonctionnement interne
@@ -306,6 +330,13 @@ Cloudflare sert `dist/` directement. Le Worker n’intercepte que :
 Les deux derniers sont servis sans revalidation conditionnelle pour éviter le
 `304` qui casse le chargement du worker SQLite dans Chrome. Le fichier
 `public/_headers` applique COOP/COEP à tous les fichiers statiques.
+
+Le plugin `manifestePrecache()` (`vite.config.ts`) écrit
+`dist/precache-manifest.json` avec la liste des bundles hachés. Le service
+worker lit ce manifeste à l’installation : un premier démarrage hors connexion
+fonctionne donc sans seconde visite. Les requêtes de cache utilisent
+`ignoreVary`, sinon un `Vary: Origin` ajouté par un intermédiaire renverrait un
+bundle pourtant en cache vers le réseau.
 
 ---
 

@@ -9,6 +9,21 @@ import { AppWrapper } from "./components/common/PageMeta.tsx";
 import { SessionProvider } from "./context/SessionContext.tsx";
 import { ThemeProvider } from "./context/ThemeContext.tsx";
 
+/**
+ * Demande un stockage persistant : sans cela, Chrome peut évincer la base OPFS
+ * (pointages non synchronisés, configuration, employés) quand l'espace disque
+ * manque. La demande est silencieuse et ne bloque jamais le démarrage.
+ */
+function demanderStockagePersistant() {
+  if (!navigator.storage?.persist) return;
+  navigator.storage
+    .persisted()
+    .then(deja => (deja ? undefined : navigator.storage.persist()))
+    .catch(() => undefined);
+}
+
+demanderStockagePersistant();
+
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("/sw.js").catch(erreur => {
