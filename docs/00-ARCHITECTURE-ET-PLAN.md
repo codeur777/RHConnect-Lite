@@ -1,4 +1,6 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
+> Le dossier `deploy/` a été supprimé (Caddy, nginx, Oracle, Windows). Pour la production, suivre [09-CLOUDFLARE.md](./09-CLOUDFLARE.md).
 
 # RHConnect Lite — Architecture & plan de travail en 5 étapes
 
@@ -214,9 +216,9 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 3. Anti-triche complet : signature Ed25519 épinglée, `date_max_vue`, `heure_serveur_sync`, compteur de non-synchronisés (50 max), refus si horloge locale en retard de plus de 5 min.
 4. Export **Excel** ExcelJS (`.xlsx`) avec repli local hors ligne + `GET /api/client/export` pour les lignes déjà synchronisées.
 5. Sauvegarde/restauration de `presence-local.db` et journal d'audit consultable dans le ⚙️.
-6. Déploiement HTTPS (Caddy/nginx), en-têtes COOP/COEP, **aucune réponse 304** sur le worker SQLite/WASM (`vite.config.ts` en dev/preview, `deploy/` en production), installateur Windows (`deploy/installer-windows.ps1`), guide Sheets et runbook de réactivation.
+6. Déploiement HTTPS, en-têtes COOP/COEP, **aucune réponse 304** sur le worker SQLite/WASM (`vite.config.ts` en dev/preview, Worker Cloudflare en production) — voir `docs/09-CLOUDFLARE.md`.
 
-**Fichiers** : `src/lib/{sync,export,licence,pointages}.ts`, `server/{server.js,store.js,sheets.js,licence.js}`, `vite.config.ts`, `public/sw.js`, `deploy/*`, `docs/{05-ETAPE-5.md,INSTALLATION.md,RUNBOOK.md,GUIDE-SHEETS.md}`.
+**Fichiers** : `src/lib/{sync,export,licence,pointages}.ts`, `server/{server.js,store.js,sheets.js,licence.js}`, `vite.config.ts`, `public/sw.js`, `worker/`, `docs/{09-CLOUDFLARE.md,05-ETAPE-5.md,INSTALLATION.md,RUNBOOK.md,GUIDE-SHEETS.md}`.
 
 **✅ Critère de validation** : vérifié en mode `RHCL_SHEETS_TEST=1` (pas de classeur Google réel disponible ici) — file → A:H, déduplication, injection neutralisée, statut métier accepté/refusé, blocage 14 jours puis réactivation signée, export `.xlsx` conforme, sauvegarde/restauration, `crossOriginIsolated = true` et worker en `200`.
 
@@ -245,7 +247,7 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 - [x] Visage : 3–5 descripteurs chiffrés, zéro photo, vivacité par angle de tête (caméra réelle à valider chez le client).
 - [x] Empreinte : 3 poses, template chiffré lié au `lecteur_id`, comparaison 1:1 (SDK fabricant à brancher chez le client).
 - [x] Export `.xlsx` conforme aux colonnes A:H du Sheet, sans `statut_sync` dans la colonne F.
-- [x] Worker SQLite et WASM servis sans `304` (plugin `sansRevalidation()` + modèles `deploy/`).
+- [x] Worker SQLite et WASM servis sans `304` (plugin `sansRevalidation()` + Worker Cloudflare).
 - [x] Données de test supprimées avant livraison (codes `RHCL-TEST-*`, pointages/journaux serveur, jeton agent, onglets et processus).
 - [ ] Intégration Google réelle validée avec le classeur du client (mode test local utilisé ici).
 

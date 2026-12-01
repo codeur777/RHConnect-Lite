@@ -1,4 +1,6 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
+> Le dossier `deploy/` a été supprimé (Caddy, nginx, Oracle, Windows). Pour la production, suivre [09-CLOUDFLARE.md](./09-CLOUDFLARE.md).
 
 # RHConnect Lite — Runbook opérationnel
 
@@ -98,7 +100,7 @@ $rep.Headers['Cache-Control']   # no-store
 
 **Correctifs** :
 
-- production : appliquer `deploy/Caddyfile` ou `deploy/nginx.conf` (suppression de `If-None-Match` / `If-Modified-Since`, `no-store`) ;
+- production : Cloudflare sert ces fichiers via le Worker avec `no-store` et sans revalidation conditionnelle (`worker/index.js`, `public/_headers`, `wrangler.toml`) — voir `docs/09-CLOUDFLARE.md` ;
 - dev/preview : le plugin `sansRevalidation()` de `vite.config.ts` le fait automatiquement ;
 - incrémenter `CACHE` dans `public/sw.js` après tout changement du worker.
 

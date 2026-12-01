@@ -74,9 +74,9 @@ compte de service** :
 - la clé historique `google-service-account.json` reste acceptée : une
   installation existante continue de fonctionner sans migrer son classeur.
 
-`deploy/google/creer-comptes-service.sh` crée les comptes et leurs clés en une
-seule commande (idempotent). Attention au quota Google par défaut de 100 comptes
-de service par projet.
+Les comptes de service sont créés dans la Console Google Cloud, puis leurs clés
+sont chiffrées et importées dans D1 selon [09-CLOUDFLARE.md](./09-CLOUDFLARE.md),
+§ 3.2. Attention au quota Google par défaut de 100 comptes de service par projet.
 
 ## API (code-free)
 
@@ -132,8 +132,8 @@ La migration v6 du worker transfère ces valeurs depuis l'ancienne table
 `clients`, `pointages_recus` et `evenements` après avoir conservé le classeur
 déjà validé et les lignes synchronisées dans les nouvelles tables code-free.
 
-## Oracle
+## Hébergement
 
-Voir `deploy/ORACLE.md` et `deploy/oracle/` pour le déploiement durable sur VM
-Oracle Always Free : Node.js 22+, API systemd sur `127.0.0.1:8787`, Caddy HTTPS
-avec COOP/COEP et anti-304, secrets hors dépôt, sauvegardes du SQLite serveur.
+L’ancien déploiement Oracle Always Free (Node.js/systemd/Caddy) a été abandonné
+avec le dossier `deploy/`. La production utilise Cloudflare Workers + D1 :
+voir [09-CLOUDFLARE.md](./09-CLOUDFLARE.md).

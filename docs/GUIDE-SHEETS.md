@@ -1,4 +1,6 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
+> Le dossier `deploy/` a été supprimé (Caddy, nginx, Oracle, Windows). Pour la production, suivre [09-CLOUDFLARE.md](./09-CLOUDFLARE.md).
 
 # RHConnect Lite — Guide Google Sheets
 
@@ -21,9 +23,8 @@ Les clés JSON des comptes de service restent dans `server/data/comptes-service/
 ## 2. Préparation côté Google
 
 1. Créer un projet Google Cloud et acter l'API **Google Sheets API**.
-2. Créer **un compte de service par client** avec
-   `deploy/google/creer-comptes-service.sh` (voir ci-dessous), ou manuellement
-   dans la Console. Le quota par défaut est de 100 comptes par projet.
+2. Créer **un compte de service par client** manuellement dans la Console
+   Google Cloud. Le quota par défaut est de 100 comptes par projet.
 3. Copier les clés JSON dans `server/data/comptes-service/` sur le serveur
    (hors `dist/`, hors dépôt, permissions 0600, propriétaire `www-data`).
 4. Créer le classeur du client avec un onglet, par exemple `Pointages`.
@@ -40,16 +41,9 @@ Les clés JSON des comptes de service restent dans `server/data/comptes-service/
 
 Le wizard RHConnect Lite demande : ID du classeur, nom de l'onglet, type d'appareil (`mobile`, `pc`, `pc-empreinte`). Aucun code client n'est demandé. Le serveur teste l'accès en écriture (ligne d'essai supprimée immédiatement) avant de mémoriser la configuration **de ce poste**. Pour partager un même classeur entre plusieurs postes d'un client, saisir le même lien et le même onglet sur chaque poste : plusieurs jetons peuvent viser le même Sheet et reçoivent le même compte de service.
 
-```bash
-# Sur une machine avec gcloud et les droits Service Account Admin / Key Admin :
-PROJECT_ID=noted-tempo-466021-j0 PREFIXE=rhcl \
-  ./deploy/google/creer-comptes-service.sh 100
-```
-
-Le script est idempotent. Il crée les comptes `rhcl-01@…`, `rhcl-02@…`, etc. et
-leurs clés dans `server/data/comptes-service/`. Copier ensuite les clés sur la
-VM, puis redémarrer l'API. **Ne jamais retirer une clé déjà attribuée** : le
-client perdrait l'accès à son classeur.
+Les clés JSON sont chiffrées puis importées dans D1 selon
+[09-CLOUDFLARE.md](./09-CLOUDFLARE.md), § 3.2. **Ne jamais retirer une clé déjà
+attribuée** : le client perdrait l'accès à son classeur.
 
 ---
 

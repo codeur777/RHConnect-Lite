@@ -7,11 +7,11 @@
 > et celui de l'étape 4 dans [`docs/04-ETAPE-4.md`](./docs/04-ETAPE-4.md).
 > L'étape 5 (synchronisation Sheets, contrôle 14 jours, export Excel, déploiement) est détaillée dans
 > [`docs/05-ETAPE-5.md`](./docs/05-ETAPE-5.md).
-> Installation : [`docs/INSTALLATION.md`](./docs/INSTALLATION.md) · Google Sheets : [`docs/GUIDE-SHEETS.md`](./docs/GUIDE-SHEETS.md) · incidents : [`docs/RUNBOOK.md`](./docs/RUNBOOK.md).
+> **Production actuelle :** déploiement gratuit sans carte bancaire (Cloudflare Workers + D1) : [`docs/09-CLOUDFLARE.md`](./docs/09-CLOUDFLARE.md).
+> L’ancien dossier `deploy/` (Caddy, nginx, Oracle, Windows) et le workflow Oracle ont été supprimés.
+> Documents historiques (architecture initiale) : [`docs/INSTALLATION.md`](./docs/INSTALLATION.md) · [`docs/GUIDE-SHEETS.md`](./docs/GUIDE-SHEETS.md) · [`docs/RUNBOOK.md`](./docs/RUNBOOK.md) · [`docs/DEPLOIEMENT-GRATUIT.md`](./docs/DEPLOIEMENT-GRATUIT.md).
 > Test des dernières modifications d'interface : [`docs/06-TEST-UI.md`](./docs/06-TEST-UI.md).
 > Refonte sans code client : [`docs/00-REFONTE-SANS-CODE.md`](./docs/00-REFONTE-SANS-CODE.md).
-> Déploiement public : [`docs/DEPLOIEMENT-GRATUIT.md`](./docs/DEPLOIEMENT-GRATUIT.md).
-> Déploiement gratuit sans carte bancaire (Cloudflare Workers + D1) : [`docs/09-CLOUDFLARE.md`](./docs/09-CLOUDFLARE.md).
 > Lire ces documents avant toute modification de code.
 
 # TailAdmin React - Free React Tailwind Admin Dashboard Template

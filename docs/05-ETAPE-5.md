@@ -1,4 +1,6 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
+> Le dossier `deploy/` a été supprimé (Caddy, nginx, Oracle, Windows). Pour la production, suivre [09-CLOUDFLARE.md](./09-CLOUDFLARE.md).
 
 # Étape 5 — Synchronisation Sheets, anti-triche, export Excel et déploiement
 
@@ -90,6 +92,6 @@
 
 ## 6. Déploiement
 
-Voir `docs/INSTALLATION.md` (mise en production HTTPS), `docs/GUIDE-SHEETS.md` (classeur et compte de service) et `docs/RUNBOOK.md` (incidents, réactivation, sauvegarde). Les modèles Caddy/nginx et les scripts Windows sont dans `deploy/`.
+Voir `docs/09-CLOUDFLARE.md` pour la production actuelle. `docs/INSTALLATION.md`, `docs/GUIDE-SHEETS.md` et `docs/RUNBOOK.md` décrivent l’ancienne architecture ; les modèles Caddy/nginx et les scripts Windows ont été supprimés avec `deploy/`.
 
-**Rappel critique** : en production, le worker SQLite et les fichiers WASM doivent être servis avec `Cache-Control: no-store` et **sans** réponse `304`. Chrome refuse un `304` (corps vide) pour le module d'un Worker → `Erreur du worker SQLite` et perte de la base OPFS. Les modèles `deploy/` appliquent cette règle.
+**Rappel critique** : en production, le worker SQLite et les fichiers WASM doivent être servis avec `Cache-Control: no-store` et **sans** réponse `304`. Chrome refuse un `304` (corps vide) pour le module d'un Worker → `Erreur du worker SQLite` et perte de la base OPFS. En production, `worker/index.js` et `public/_headers` appliquent cette règle (voir `docs/09-CLOUDFLARE.md`).

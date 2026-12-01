@@ -1,5 +1,7 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
 >
+> Le dossier `deploy/` a été supprimé (Caddy, nginx, Oracle, Windows). Pour la production, suivre [09-CLOUDFLARE.md](./09-CLOUDFLARE.md).
+>
 > Pour un hébergement **gratuit, permanent et sans carte bancaire**, utiliser désormais
 > [Cloudflare Workers + D1](./09-CLOUDFLARE.md). Cloudflare sert aussi les fichiers
 > statiques, mais l’API et la base D1 remplacent le couple Express + SQLite local.
