@@ -6,8 +6,8 @@
 **Objectif** : vérifier les dernières modifications d'interface :
 
 1. tous les retours d'action sont des **toasts** animés en haut à droite (vert/orange/rouge), plus aucun message figé dans la page ;
-2. le badge remis à l'employé propose deux boutons : copier le code d'activation et copier l'image QR ;
-3. `/employes/liste` propose « Voir les infos » (badge + code, avec régénération sûre si le code est perdu) ;
+2. le badge remis à l'employé ne contient plus de code d'activation : seul le QR est affiché, copiable en image ;
+3. `/employes/liste` propose « Voir les infos » (badge + statut visage/empreinte) et « Enregistrer la biométrie » (popup visage/empreinte, boutons grisés si la modalité est déjà enregistrée) ;
 4. `/postes` ne crée que des postes ; `/postes/liste` les liste et permet Modifier/Désactiver/Activer/Supprimer ;
 5. tous les stickers/émojis sont remplacés par des icônes SVG, le nom et le logo affichés sont `RHConnect Lite` ;
 6. `/parametres` est une vraie page Admin, et les suppressions/réinitialisations passent par `ConfirmDialog`, jamais par `window.confirm`/`alert`.
@@ -27,10 +27,9 @@ Vérification statique avant de lancer le navigateur :
 cd "E:\PRESENCE AVEC GOOGLE SHEET\RHConnect Lite"
 npm run build
 npm run lint
-npm run test:nettoyer
 ```
 
-Attendu : build OK ; lint **0 erreur** (2 avertissements `react-refresh` hérités) ; nettoyage en simulation indique `0` code présent.
+Attendu : build OK ; lint **0 erreur** (2 avertissements `react-refresh` hérités). Aucun code d'activation n'est généré, saisi ou vérifié.
 
 Contrôle des toasts, à exécuter après une action (création, copie, erreur) :
 
@@ -53,29 +52,18 @@ tout son pourtour : aucune bande colorée sur le côté gauche (`border-l-4` sup
 
 ## 1. Démarrer l'environnement de test
 
-**Terminal 1 — API en mode test local :**
-
 ```powershell
 cd "E:\PRESENCE AVEC GOOGLE SHEET\RHConnect Lite"
-$env:RHCL_SHEETS_TEST = "1"
-npm run api
+npm run cloudflare:dev
 ```
 
-**Terminal 2 — Front Vite :**
+Cette commande construit le front puis lance `wrangler dev` avec la D1 locale.
+Ouvrir ensuite `http://localhost:8787/configurer` (ou l'URL affichée par
+Wrangler) en fenêtre privée.
 
-```powershell
-cd "E:\PRESENCE AVEC GOOGLE SHEET\RHConnect Lite"
-npm run dev
-```
-
-**Créer le code de test** (dans un troisième terminal, ou avant de lancer l'API) :
-
-```powershell
-npm run code:gerer -- lister
-npm run code:creer -- RHCL-TEST-007 2027-12-31
-```
-
-> Le script `npm run test:nettoyer -- --confirmer` connaît `RHCL-TEST-006` et `RHCL-TEST-007` : utiliser l'un de ces deux codes pour que le nettoyage soit automatique.
+Aucun code d'activation n'est nécessaire : le parcours est **sans code**. Les
+erreurs bénignes connues de `wrangler dev` sont `middleware-loader.entry.ts` non
+résolu et `EPERM: watch` sur `dist` ; elles n'empêchent pas le test.
 
 Contrôler l'API :
 
@@ -84,21 +72,19 @@ Invoke-RestMethod http://127.0.0.1:8787/api/sante
 Invoke-RestMethod http://127.0.0.1:8787/api/config/public
 ```
 
-Attendu : `mode_test = true`, `compte_service = "test-local"`.
-
 ---
 
 ## 2. Wizard : installation et icônes du stepper
 
-Ouvrir `http://localhost:5173/configurer` en fenêtre privée.
+Ouvrir l'URL affichée par Wrangler (`http://localhost:8787/configurer`) en fenêtre privée.
 
 | Étape | Action | Résultat attendu |
 |---|---|---|
-| 1 | Saisir `RHCL-TEST-007`, cliquer « Vérifier et continuer » | Le stepper affiche une **coche SVG** sur l'étape 1, pas le caractère `✓`. |
-| 2 | Observer l'encadré bleu | Ligne « Mode test local actif sur le serveur. » précédée d'une **icône d'alerte SVG**, pas de `⚠️`. |
-| 2 | Saisir l'ID `1RHCLTESTSHEET0000000000000000000`, onglet `Pointages`, type `pc-empreinte` | « Tester et continuer » accepte (mode test local, aucune écriture Google réelle). |
-| 3 | Nom `Admin`, prénom `Test`, e-mail `admin.test@rhcl.local`, mot de passe `TestAdmin2026`, confirmation identique | 13 caractères, majuscule, minuscule et chiffre : validation acceptée. |
-| 3 | « Terminer l'installation » | Écran « Installation terminée » avec une **coche SVG** dans le disque vert. |
+| 1 | Saisir le lien ou l'ID d'un Google Sheet, un nom d'onglet (`Sheet1`) et le type d'appareil, puis « Tester et continuer » | Le stepper affiche une **coche SVG** sur l'étape 1, pas le caractère `✓`. Le compte de service à partager s'affiche dès la saisie du lien. |
+| 2 | Nom `Admin`, prénom `Test`, e-mail `admin.test@rhcl.local`, mot de passe `TestAdmin2026`, confirmation identique | 12 caractères minimum, majuscule, minuscule et chiffre : validation acceptée. |
+| 2 | « Terminer l'installation » | Écran « Installation terminée » avec une **coche SVG** dans le disque vert. |
+
+> Aucun code client, code d'activation ou licence n'est demandé pendant le wizard.
 
 ---
 
@@ -138,7 +124,7 @@ console.log({
 });
 ```
 
-Contrôle des fichiers SVG (à exécuter depuis l'origine `localhost:5173`) :
+Contrôle des fichiers SVG (à exécuter depuis l'origine locale affichée par Wrangler) :
 
 ```js
 for (const f of ["logo.svg", "logo-dark.svg", "auth-logo.svg"]) {
@@ -187,13 +173,13 @@ Seule la bonne entrée de la sidebar est surlignée (pas les deux à la fois).
 1. `/postes` → créer le poste `Accueil` (vérifier l'absence d'émoji).
 2. `/employes` → créer :
    - Nom `Dupont`, prénom `Marie` ;
-   - e-mail `marie.dupont@rhcl.local`, mot de passe `TestEmploye2026` ;
+   - e-mail `marie.dupont@rhcl.local` ;
    - poste `Accueil`.
-3. Après création : la carte « Badge de Marie Dupont » affiche le QR PNG 280×280 et le code à 6 chiffres. Deux boutons SVG sont présents :
-   - « Copier le code d'activation » : `navigator.clipboard.writeText` puis repli `document.execCommand("copy")` ; toast vert si l'une des deux méthodes réussit, toast rouge sinon (« sélectionnez le code manuellement ») ;
+   Aucun mot de passe ni biométrie n'est demandé à la création.
+3. Après création : la carte « Badge de Marie Dupont » affiche le QR PNG et **aucun code d'activation**. Un seul bouton SVG est présent :
    - « Copier l'image du badge » : `ClipboardItem({"image/png"})` si disponible, sinon toast orange invitant au clic droit sur le QR.
    - Aucun message d'erreur ne reste écrit dans la page : seul le toast en haut à droite disparaît après 5 s.
-4. Cliquer « Voir la liste des employés » : `Marie Dupont` apparaît avec `non_enrole`, badge `présent`, `Actif`.
+4. Cliquer « Voir la liste des employés » : `Marie Dupont` apparaît avec les badges `Visage` et `Empreinte` grisés, badge `présent`, `Actif`, et le bouton « Enregistrer la biométrie » actif.
 
 ---
 
@@ -205,8 +191,11 @@ Sur `/employes/liste` :
 |---|---|
 | Modifier le `<select>` « Poste de Marie Dupont » → `Sans poste` | **Toast vert** « Employé mis à jour. » en haut à droite, ligne actualisée, aucun texte figé dans la page. |
 | Cliquer `Actif` | Devient `Désactivé` ; recliquer → `Actif` ; toast vert à chaque changement. |
-| Cliquer « Voir les infos » | Modale « Informations du badge » : QR, boutons de copie, texte « Code initial non réaffichable ». Le code initial est stocké haché et ne peut pas être réaffiché. |
-| Dans la fiche, cliquer « Générer un nouveau code d'activation » | Modale de confirmation ; après validation, toast orange, nouveau code affiché dans la carte et ancien code invalidé. |
+| Cliquer « Voir les infos » | Modale « Informations du badge » : QR, bouton de copie d'image, statut `Visage` et `Empreinte` (« enregistré » / « non enregistré »). Aucun code d'activation ni bouton de régénération. |
+| Cliquer « Enregistrer la biométrie » | Popup « Enregistrer la biométrie » : deux boutons `Enregistrer le visage` et `Enregistrer l'empreinte`, tous deux actifs au départ. |
+| Enregistrer le visage seul | Toast vert, badge `Visage` passe au vert dans la liste, la popup grise `Visage déjà enregistré` mais laisse `Empreinte`. Le bouton de ligne reste actif. |
+| Enregistrer ensuite l'empreinte | Toast vert « Biométrie complète… », badge `Empreinte` vert, les deux boutons de la popup sont grisés et le bouton de ligne « Enregistrer la biométrie » devient grisé. |
+| Tester l'ordre inverse (empreinte d'abord) sur un autre employé | Même comportement : seule la modalité manquante reste disponible, puis le bouton de ligne se grise quand visage et empreinte sont complets. |
 | Créer un second employé `Supprimer Test` depuis `/employes`, revenir sur la liste, cliquer `Supprimer` | Icône `TrashBinIcon` visible dans le bouton, modale « Supprimer cet employé ? », ligne supprimée après confirmation, toast vert « Employé … supprimé. » |
 | Dans la modale de suppression, appuyer sur `Échap` ou cliquer « Annuler » | Aucune suppression ; le focus est sur « Annuler » à l'ouverture. |
 | Recharger la page (F5) | La liste persistée est toujours affichée. |
@@ -230,9 +219,12 @@ Sur `/` (écran d'entrée du service, sans session requise) et sur `/pointage` :
 - Quatre boutons flottants avec icônes SVG : `Arrivée` (flèche), `Pause` (pause), `Reprise` (lecture), `Départ` (drapeau). Aucun `🟢 ⏸️ ▶️ 🏁 ⚙️`.
 - Bouton en haut à droite **« Paramètres / Administration »** avec icône engrenage, présent sur l'écran d'accueil comme sur la page de pointage.
 - Bouton « Scanner le QR » avec icône caméra, sans `📷`.
-- Cliquer `Arrivée` : la modale **« Choisir la méthode — Arrivée »** s'ouvre avec trois options : `Scan badge / code du badge`, `Empreinte digitale`, `Reconnaissance faciale`. Sans badge, cliquer `Empreinte digitale` doit afficher le toast rouge « aucune correspondance : identifiez-vous d'abord avec votre badge ».
-- Choisir `Scan badge / code du badge`, saisir la chaîne `RHCL:<code>:<jeton>` remise à l'employé : la modale « Premier enrôlement » demande le code à 6 chiffres puis le visage ou l'empreinte. Le code devient invalide après usage.
-- Sur un employé déjà enrôlé avec une seule modalité, un toast orange de 5 secondes propose d'ajouter l'autre modalité sans redemander le code.
+- Cliquer `Arrivée` : la modale **« Choisir la méthode — Arrivée »** s'ouvre avec trois options : `Scanner le badge QR`, `Empreinte digitale`, `Reconnaissance faciale`. Sans badge, cliquer `Empreinte digitale` doit afficher le toast rouge « aucune correspondance : identifiez-vous d'abord avec votre badge ».
+- Choisir `Scanner le badge QR` et présenter le QR de l'employé devant la caméra :
+  - **aucune biométrie enregistrée** : toast rouge indiquant que l'Admin doit enrôler l'employé depuis la liste des employés ; aucun formulaire d'enrôlement ni champ de code n'apparaît sur le pointage ;
+  - **une seule modalité** : toast orange informatif, puis vérification biométrique réelle obligatoire avant l'écriture du pointage ;
+  - **visage ET empreinte** : le badge seul valide le pointage, sans nouvelle capture.
+- L'écran de pointage ne contient plus de champ texte `RHCL:…`, de champ `code d'activation`, ni de bouton d'enrôlement biométrique : l'identification se fait uniquement par scan du QR ou biométrie directe.
 
 Cliquer **« Paramètres / Administration »** :
 
@@ -245,7 +237,7 @@ Depuis la sidebar, ouvrir **`/parametres`** (le gate de la page reste actif) :
 - Le gate `Accès Admin` s'affiche dans la page : saisir `admin.test@rhcl.local` / `TestAdmin2026`.
 - Sections attendues : « Poste configuré », « Synchronisation Google Sheets », « Agent d'empreinte », « Réinitialisation biométrique », « Sauvegarde locale », « Journal d'audit ».
 - « Exporter les pointages (.xlsx) » et « Télécharger la base » portent l'icône de téléchargement, sans `⬇️`. L'export contient uniquement les pointages locaux (Matricule, Employé, Poste, Type, Méthode, Identité, Statut, ID, Synchronisé le) : aucun code client, ni dans le fichier ni dans son nom. Le même bouton existe sur `/pointages`.
-- Cliquer « Réinitialiser » sur Marie : modale « Réinitialiser la biométrie », **pas** de `window.confirm`. Annuler d'abord (Échap ou bouton), puis confirmer : un nouveau code à six chiffres s'affiche.
+- Cliquer « Réinitialiser » sur Marie : modale « Réinitialiser la biométrie », **pas** de `window.confirm`. Annuler d'abord (Échap ou bouton), puis confirmer : les modèles visage/empreinte sont supprimés et la liste affiche à nouveau les deux modalités comme absentes. Aucun nouveau code n'est généré ; le ré-enrôlement se fait depuis la liste des employés.
 - Sélectionner un fichier `.db` : modale « Restaurer la sauvegarde », **pas** de `window.confirm`. Annuler d'abord, puis confirmer.
 
 ```js
@@ -306,7 +298,7 @@ Get-ChildItem -Recurse -Path src -Include *.ts,*.tsx | Select-String -Pattern "w
   `compte_service` doit afficher l'e-mail du compte de service partagé en Éditeur. Si `mode_test`
   est `true`, tout lot est refusé avec `mode_test_local` : aucun pointage ne doit apparaître comme
   « synchronisé » et aucun ID ne doit être enregistré côté serveur.
-- Après une écriture réelle : journal A:H (Horodatage, Code client, Type, Méthode, Identité, Statut,
+- Après une écriture réelle : journal A:H (Horodatage, Poste, Type, Méthode, Identité, Statut,
   ID, Synchronisé le) **et** onglet `Synthèse` (Date, Employé, Département, Arrivée, Début Pause,
   Fin Pause, Départ, Statut, Retard Arrivée, Retard Pause, Pause Courte, Départ Anticipé,
   Total Retard, Heures travaillées, Matricule, Méthodes). Une seule ligne par employé et par jour ;
@@ -355,25 +347,18 @@ Uniquement si vous voulez contrôler visuellement l'écran de blocage global (`G
 
 - Se connecter en Admin, ouvrir `/diagnostic`, cliquer « Simuler 15 jours sans Sheets ».
 - L'écran de blocage doit afficher l'icône `LockIcon` dans un disque rouge, sans `🔒`.
-- Le déblocage passe par une **réactivation signée** ou une écriture Sheets réussie : suivre `docs/RUNBOOK.md`, ne pas bricoler la base à la main.
+- Le déblocage passe par une écriture Sheets réussie ou la réinitialisation de la simulation depuis `/diagnostic` : ne pas bricoler la base à la main.
 
 ---
 
 ## 12. Nettoyage
 
 1. Avant l'option 11, dans `/diagnostic` : « Effacer les données de test » (vidage de la base locale).
-2. Arrêter Vite et l'API avec `Ctrl+C` dans les deux terminaux.
-3. Supprimer le code serveur et les journaux associés au classeur factice :
+2. Arrêter `wrangler dev` avec `Ctrl+C`.
+3. Pour repartir d'une D1 locale vierge, supprimer le dossier `.wrangler/` (ignoré par Git) puis relancer `npm run cloudflare:dev`.
+4. Rouvrir `/configurer` en fenêtre privée : le wizard réapparaît, aucune donnée résiduelle.
 
-```powershell
-npm run test:nettoyer -- --confirmer
-npm run code:gerer -- lister
-npm run test:nettoyer
-```
-
-4. Rouvrir `http://localhost:5173/configurer` en fenêtre privée : le wizard réapparaît, aucune donnée résiduelle.
-
-> **Ne jamais supprimer** `server/data/keys/licence-private.pem` : les licences émises devraient toutes être régénérées.
+> Aucun code client, code d'activation ou clé de licence n'est utilisé : il n'y a plus de fichier de licence à conserver.
 
 ---
 
@@ -382,20 +367,20 @@ npm run test:nettoyer
 | # | Contrôle | Attendu | OK |
 |---|---|---|---|
 | 1 | Build / lint | OK, 0 erreur lint | ☐ |
-| 2 | Code `RHCL-TEST-007` créé, `mode_test = true` | API prête | ☐ |
-| 3 | Wizard : stepper, alerte, succès | Icônes SVG, pas de `✓`/`⚠️` | ☐ |
+| 2 | `npm run cloudflare:dev` | Wrangler et D1 locale prêts, aucun code de test | ☐ |
+| 3 | Wizard : stepper, compte de service, succès | Icônes SVG, pas de `✓`/`⚠️` | ☐ |
 | 4 | Header desktop/mobile | `RHConnect Lite`, ni recherche ni `⌘ K` | ☐ |
 | 5 | Sidebar | 2 entrées employés distinctes, logo `RHConnect Lite` | ☐ |
 | 6 | SVG logo clair/sombre/auth | Wordmark `RHConnect Lite`, pas de TailAdmin | ☐ |
 | 7 | `/employes` | 1 formulaire, 0 tableau | ☐ |
 | 8 | `/employes/liste` | 0 formulaire, 1 tableau, 1 seul item actif | ☐ |
-| 9 | Création + badge | QR, code 6 chiffres, boutons « Copier le code » et « Copier l'image » | ☐ |
-| 10 | Liste employés : « Voir les infos », régénération, modification, suppression | Modales, toast vert/orange/rouge, pas d'alerte JS ni message figé | ☐ |
-| 11 | Accueil public + pointage + `/parametres` | 4 boutons, 3 méthodes, badge obligatoire au premier passage, gate Admin, icônes SVG | ☐ |
+| 9 | Création + badge | QR seul, aucun code d'activation, bouton « Copier l'image » | ☐ |
+| 10 | Liste employés : infos, enrôlement biométrie, modification, suppression | Popup visage/empreinte, boutons grisés si modalité déjà enregistrée, bouton de ligne grisé si biométrie complète | ☐ |
+| 11 | Accueil public + pointage + `/parametres` | 4 boutons, 3 méthodes, badge seul seulement si visage ET empreinte, aucun enrôlement ni code au pointage, gate Admin | ☐ |
 | 11 bis | Tableau de bord `/dashboard` | Métriques SQLite réelles, 5 périodes, graphiques, aucun mock | ☐ |
-| 12 | Modales (suppression, déconnexion, biométrie, restauration) | `role="dialog"`, Échap/Annuler, aucun `window.confirm` | ☐ |
+| 12 | Modales (suppression, déconnexion, enrôlement biométrique, restauration) | `role="dialog"`, Échap/Annuler, aucun `window.confirm` | ☐ |
 | 13 | Regex « zéro sticker » sur les écrans | Tableau vide | ☐ |
 | 14 | `/postes` et `/postes/liste` | Création seule avec 07:30 / 12:00–14:00 / 17:30 ; liste, horaires, Activer/Désactiver, Supprimer (modale) | ☐ |
 | 15 | Notifications | `/notifications` Admin : lire, tout lire, supprimer, vider ; retards persistés réels, aucun mock | ☐ |
 | 16 | Diagnostic | Header/sidebar présents, lien retour, réinitialisation de la simulation | ☐ |
-| 17 | Nettoyage local + serveur | Wizard vierge au prochain lancement | ☐ |
+| 17 | Nettoyage local | D1 locale vierge et wizard au prochain lancement | ☐ |

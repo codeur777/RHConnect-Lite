@@ -1,6 +1,6 @@
 /** Gestion locale des postes, des employés et de leurs badges QR. */
 
-import { codeAleatoire6, empreinteSha256, genererMatricule, octetsAleatoiresBase64url } from "./crypto";
+import { empreinteSha256, genererMatricule, octetsAleatoiresBase64url } from "./crypto";
 import { journaliser, query, run, transaction } from "./db";
 
 /** Horaires applicables à un poste : utilisés pour détecter les retards. */
@@ -35,10 +35,11 @@ export interface Employe {
   poste_id: string | null;
   poste_libelle: string | null;
   statut_biometrie: "non_enrole" | "enrole";
+  visage_enregistre: number;
+  empreinte_enregistre: number;
   actif: number;
   cree_le: string;
   payload_qr: string | null;
-  code_activation_defini: number;
   badge_present: number;
 }
 
@@ -70,8 +71,6 @@ export interface ResultatCreationEmploye {
   prenom: string;
   matricule: string;
   email: string;
-  /** Code à six chiffres à remettre en main propre, non stocké en clair. */
-  codeActivation: string;
   /** Charge QR `RHCL:<jeton>` ; le jeton n'est stocké que haché. */
   payloadQr: string;
 }
@@ -210,7 +209,14 @@ export async function listerEmployes(): Promise<Employe[]> {
   return query<Employe>(`
     SELECT u.id, u.nom, u.prenom, u.matricule, u.email, u.poste_id, p.libelle AS poste_libelle,
            u.statut_biometrie, u.actif, u.cree_le, b.payload_qr,
-           CASE WHEN u.code_activation_hash IS NULL THEN 0 ELSE 1 END AS code_activation_defini,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM biometries bv
+              WHERE bv.utilisateur_id = u.id AND bv.type = 'visage'
+           ) THEN 1 ELSE 0 END AS visage_enregistre,
+           CASE WHEN EXISTS (
+             SELECT 1 FROM biometries be
+              WHERE be.utilisateur_id = u.id AND be.type = 'empreinte'
+           ) THEN 1 ELSE 0 END AS empreinte_enregistre,
            CASE WHEN b.id IS NULL THEN 0 ELSE 1 END AS badge_present
       FROM utilisateurs u
       LEFT JOIN postes p ON p.id = u.poste_id
@@ -222,10 +228,11 @@ export async function listerEmployes(): Promise<Employe[]> {
 
 /**
  * Crée un employé avec son compte local et son badge en une seule transaction.
- * Aucun mot de passe n'est demandé : l'employé pointe avec son QR et son code
- * d'activation, tous deux conservés uniquement sous forme d'empreintes SHA-256.
- * Les colonnes historiques `pass_hash` et `sel` restent vides pour les employés
- * (le schéma local les exige encore) ; seul le compte Admin a un mot de passe.
+ * Aucun mot de passe n'est demandé : l'employé pointe avec son QR, puis avec la
+ * biométrie enrôlée par l'Admin depuis la liste des employés. Le jeton du badge
+ * est conservé uniquement sous forme d'empreinte SHA-256. Les colonnes
+ * historiques `pass_hash` et `sel` restent vides pour les employés (le schéma
+ * local les exige encore) ; seul le compte Admin a un mot de passe.
  */
 export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCreationEmploye> {
   const nom = donnees.nom.trim();
@@ -243,8 +250,6 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
     if (!postes[0]?.n) throw new Error("Le poste sélectionné est introuvable ou désactivé.");
   }
 
-  const codeActivation = codeAleatoire6();
-  const codeHash = await empreinteSha256(codeActivation);
   const jeton = octetsAleatoiresBase64url(32);
   const jetonHash = await empreinteSha256(jeton);
   const payloadQr = `RHCL:${jeton}`;
@@ -257,9 +262,9 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
       {
         sql: `INSERT INTO utilisateurs
                 (id, nom, prenom, matricule, email, pass_hash, sel, role, poste_id,
-                 statut_biometrie, code_activation_hash, actif, cree_le)
-              VALUES (?, ?, ?, ?, ?, ?, ?, 'employe', ?, 'non_enrole', ?, 1, ?)`,
-        bind: [id, nom, prenom, matricule, email, "", "", donnees.posteId, codeHash, maintenant],
+                 statut_biometrie, actif, cree_le)
+              VALUES (?, ?, ?, ?, ?, ?, ?, 'employe', ?, 'non_enrole', 1, ?)`,
+        bind: [id, nom, prenom, matricule, email, "", "", donnees.posteId, maintenant],
       },
       {
         sql: `INSERT INTO badges
@@ -281,7 +286,7 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
     throw new Error("Un employé avec cette adresse e-mail existe déjà sur ce poste.");
   }
 
-  return { id, nom, prenom, matricule, email, codeActivation, payloadQr };
+  return { id, nom, prenom, matricule, email, payloadQr };
 }
 
 /** Active/désactive un employé et/ou change son poste. Le compte Admin est intact. */
@@ -307,30 +312,6 @@ export async function modifierEmploye(
     id,
   ]);
   await journaliser(actif ? "employe_active" : "employe_desactive", id, `poste=${posteId || "aucun"}`);
-}
-
-/**
- * Remplace le code d'activation par un nouveau code à six chiffres. Le code
- * initial n'étant stocké que haché, il ne peut pas être réaffiché : la
- * régénération est le seul moyen sûr de remettre un code à l'employé.
- */
-export async function regenererCodeActivation(id: string): Promise<string> {
-  const utilisateurs = await query<{ role: string }>(
-    "SELECT role FROM utilisateurs WHERE id = ?",
-    [id],
-  );
-  if (!utilisateurs.length || utilisateurs[0].role !== "employe") {
-    throw new Error("Employé introuvable.");
-  }
-  const code = codeAleatoire6();
-  const hash = await empreinteSha256(code);
-  await run("UPDATE utilisateurs SET code_activation_hash = ? WHERE id = ?", [hash, id]);
-  await journaliser(
-    "code_activation_regenere",
-    id,
-    "Nouveau code remis en main propre ; ancien code invalidé.",
-  );
-  return code;
 }
 
 /** Suppression possible uniquement si l'employé n'a aucun pointage. */

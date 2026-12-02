@@ -15,16 +15,33 @@ code client, la licence Ed25519, le registre `clients` et les endpoints
 Aucun code n'est saisi, vérifié, stocké ou transmis. Il n'y a plus de blocage
 « licence », plus de réactivation par code et plus de préconfiguration par code.
 
-L'employé est créé avec son nom, son e-mail et son poste, **sans mot de passe** :
-il pointe avec le QR de son badge et son code d'activation remis en main propre.
-Seul le compte Admin possède un mot de passe et peut ouvrir une session.
+L'employé est créé avec son nom, son e-mail et son poste, **sans mot de passe**
+et **sans biométrie obligatoire**. Il pointe avec le QR de son badge, puis avec
+le visage ou l'empreinte enregistrés par l'Admin. Seul le compte Admin possède
+un mot de passe et peut ouvrir une session.
+
+## Enrôlement biométrique (Admin)
+
+L'enrôlement se fait **uniquement depuis la liste des employés** de
+l'administration, avec le bouton « Enregistrer la biométrie » de chaque ligne :
+
+- la popup propose « Enregistrer le visage » et « Enregistrer l'empreinte » ;
+- une modalité déjà enregistrée est grisée et ne peut pas être remplacée ici ;
+- le bouton de ligne est grisé lorsque le visage **et** l'empreinte sont complets ;
+- l'employé peut être créé sans biométrie, puis enrôlé plus tard ;
+- aucune biométrie n'est ajoutée depuis l'écran de pointage.
+
+Le visage utilise trois poses (descripteurs chiffrés, aucune photo conservée) ;
+l'empreinte utilise le lecteur USB via l'agent local `RHConnectAgent`. Aucun
+capteur biométrique de l'appareil (WebAuthn) n'est utilisé.
 
 ## Pointage par badge seul
 
 Le badge peut valider directement une présence **uniquement si le visage ET
 l'empreinte sont tous les deux enregistrés** sur ce poste. Tant qu'une seule
 modalité (ou aucune) existe, une vérification biométrique réelle reste
-obligatoire, ou l'enrôlement est proposé pour la première fois.
+obligatoire ; si aucune modalité n'est enregistrée, le pointage est refusé et
+l'Admin doit enrôler l'employé depuis la liste des employés.
 
 La règle est appliquée dans `enregistrerPointage()` (base locale) avant toute
 écriture, et le serveur accepte `methode = "badge"` dans les pointages

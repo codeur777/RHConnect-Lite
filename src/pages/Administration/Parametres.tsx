@@ -22,6 +22,8 @@ interface EmployeLigne {
   email: string;
   matricule: string | null;
   statut_biometrie: string;
+  visage_enregistre: number;
+  empreinte_enregistre: number;
   poste_libelle: string | null;
 }
 
@@ -50,7 +52,6 @@ export default function Parametres() {
   const [urlAgent, setUrlAgent] = useState(() => lireConfigurationAgent().url);
   const [jetonAgent, setJetonAgent] = useState(() => lireConfigurationAgent().token);
   const [etatAgent, setEtatAgent] = useState<EtatAgent | null>(null);
-  const [nouveauxCodes, setNouveauxCodes] = useState<Record<string, string>>({});
   const [etatSync, setEtatSync] = useState<EtatSync | null>(null);
   const [journal, setJournal] = useState<JournalLigne[]>([]);
   const [occupeSync, setOccupeSync] = useState(false);
@@ -71,6 +72,14 @@ export default function Parametres() {
       ),
       query<EmployeLigne>(
         `SELECT u.id, u.nom, u.prenom, u.email, u.matricule, u.statut_biometrie,
+                CASE WHEN EXISTS (
+                  SELECT 1 FROM biometries bv
+                   WHERE bv.utilisateur_id = u.id AND bv.type = 'visage'
+                ) THEN 1 ELSE 0 END AS visage_enregistre,
+                CASE WHEN EXISTS (
+                  SELECT 1 FROM biometries be
+                   WHERE be.utilisateur_id = u.id AND be.type = 'empreinte'
+                ) THEN 1 ELSE 0 END AS empreinte_enregistre,
                 p.libelle AS poste_libelle
            FROM utilisateurs u
            LEFT JOIN postes p ON p.id = u.poste_id
@@ -111,9 +120,10 @@ export default function Parametres() {
     const employe = employeAReinitialiser;
     if (!employe) return;
     try {
-      const code = await reinitialiserBiometrie(employe.id);
-      setNouveauxCodes(etat => ({ ...etat, [employe.id]: code }));
-      notifier(`Ancien modèle supprimé. Nouveau code ${code} à remettre en main propre.`);
+      await reinitialiserBiometrie(employe.id);
+      notifier(
+        `Biométrie de ${employe.prenom} ${employe.nom} supprimée. Un nouvel enrôlement peut être fait depuis la liste des employés.`,
+      );
       await actualiser();
     } catch (erreur) {
       toast.erreur(String(erreur));
@@ -312,7 +322,8 @@ export default function Parametres() {
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
             <h2 className="font-semibold text-gray-900 dark:text-white">Réinitialisation biométrique</h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Supprime le modèle local et invalide l'ancien code. Un nouveau code à six chiffres doit être remis en main propre à l'employé.
+              Supprime les modèles biométriques locaux de l'employé. Le ré-enrôlement se fait ensuite
+              depuis la liste des employés, avec le bouton « Enregistrer la biométrie ».
             </p>
             <ul className="mt-4 divide-y divide-gray-200 dark:divide-gray-700">
               {employes.map(employe => (
@@ -323,13 +334,9 @@ export default function Parametres() {
                     </p>
                     <p className="text-gray-500 dark:text-gray-400">
                       {employe.matricule || "sans matricule"} · {employe.poste_libelle || "sans poste"} ·{" "}
-                      {employe.statut_biometrie === "enrole" ? "enrôlé" : "non enrôlé"}
+                      visage {employe.visage_enregistre ? "enregistré" : "absent"} · empreinte{" "}
+                      {employe.empreinte_enregistre ? "enregistrée" : "absente"}
                     </p>
-                    {nouveauxCodes[employe.id] && (
-                      <p className="mt-1 font-mono text-base font-bold text-indigo-600 dark:text-indigo-400">
-                        Nouveau code : {nouveauxCodes[employe.id]}
-                      </p>
-                    )}
                   </div>
                   <button
                     type="button"
@@ -391,7 +398,7 @@ export default function Parametres() {
         titre="Réinitialiser la biométrie"
         message={
           employeAReinitialiser
-            ? `Réinitialiser la biométrie de ${employeAReinitialiser.prenom} ${employeAReinitialiser.nom} ? L'ancien code d'activation sera invalide.`
+            ? `Réinitialiser la biométrie de ${employeAReinitialiser.prenom} ${employeAReinitialiser.nom} ? Les modèles visage et empreinte seront supprimés ; l'employé devra être ré-enrôlé depuis la liste des employés.`
             : ""
         }
         confirmation="Réinitialiser"

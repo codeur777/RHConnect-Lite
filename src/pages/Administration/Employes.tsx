@@ -53,7 +53,7 @@ export default function Employes() {
       setForm({ ...FORM_VIDE });
       await recharger();
       toast.succes(
-        `Employé ${resultat.prenom} ${resultat.nom} créé. Remettez le QR et le code d'activation en main propre.`,
+        `Employé ${resultat.prenom} ${resultat.nom} créé. Remettez le QR en main propre ; l'enrôlement biométrique se fait depuis la liste des employés.`,
       );
     } catch (erreur) {
       toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
@@ -88,12 +88,15 @@ export default function Employes() {
             nom={creation.nom}
             matricule={creation.matricule}
             qr={creation.qr}
-            codeActivation={creation.codeActivation}
             payloadQr={creation.payloadQr}
           />
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Statut biométrie initial : <strong>non_enrole</strong>. Le badge reste affiché ici jusqu'à
-            la création d'un nouvel employé.
+            Statut biométrie initial : <strong>non_enrole</strong>. L'enrôlement (visage et/ou empreinte)
+            se fait depuis la{" "}
+            <Link to="/employes/liste" className="text-brand-600 hover:underline dark:text-brand-400">
+              liste des employés
+            </Link>
+            . Le badge reste affiché ici jusqu'à la création d'un nouvel employé.
           </p>
         </div>
       )}

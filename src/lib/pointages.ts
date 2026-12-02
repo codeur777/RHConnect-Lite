@@ -75,11 +75,10 @@ export async function enregistrerPointage(options: {
     matricule: string | null;
     actif: number;
     role: string;
-    statut_biometrie: string;
     poste_libelle: string | null;
   }>(
     `SELECT u.id, u.nom, u.prenom, u.matricule, u.actif, u.role,
-            u.statut_biometrie, p.libelle AS poste_libelle
+            p.libelle AS poste_libelle
        FROM utilisateurs u
        LEFT JOIN postes p ON p.id = u.poste_id
       WHERE u.id = ?`,
@@ -89,26 +88,34 @@ export async function enregistrerPointage(options: {
   if (!employe || employe.actif !== 1 || employe.role !== "employe") {
     return { ok: false, message: "Employé introuvable ou inactif." };
   }
-  if (employe.statut_biometrie !== "enrole") {
-    return { ok: false, message: "Enrôlement biométrique obligatoire avant le premier pointage." };
-  }
+  /* Contrôle d'intégrité à l'écriture : chaque méthode exige la modalité
+     réellement enregistrée dans la base. Le badge seul n'est accepté que si
+     LES DEUX modalités existent, même en cas d'appel direct hors interface. */
+  const modalites = await query<{ type: string }>(
+    "SELECT DISTINCT type FROM biometries WHERE utilisateur_id = ?",
+    [utilisateurId],
+  );
+  const visage = modalites.some(ligne => ligne.type === "visage");
+  const empreinte = modalites.some(ligne => ligne.type === "empreinte");
 
-  /* Le badge seul n'est accepté que si LES DEUX modalités sont réellement
-     enregistrées dans la base. Le contrôle est fait ici, côté écriture, pour
-     qu'aucun écran ni aucun appel direct ne puisse le contourner. */
-  if (methode === "badge") {
-    const modalites = await query<{ type: string }>(
-      "SELECT DISTINCT type FROM biometries WHERE utilisateur_id = ?",
-      [utilisateurId],
-    );
-    const visage = modalites.some(ligne => ligne.type === "visage");
-    const empreinte = modalites.some(ligne => ligne.type === "empreinte");
-    if (!visage || !empreinte) {
-      return {
-        ok: false,
-        message: "Badge seul refusé : le visage ET l'empreinte doivent être enregistrés.",
-      };
-    }
+  if (!visage && !empreinte) {
+    return {
+      ok: false,
+      message:
+        "Aucune biométrie enregistrée : l'administrateur doit enrôler l'employé depuis la liste des employés.",
+    };
+  }
+  if (methode === "badge" && (!visage || !empreinte)) {
+    return {
+      ok: false,
+      message: "Badge seul refusé : le visage ET l'empreinte doivent être enregistrés.",
+    };
+  }
+  if (methode === "visage" && !visage) {
+    return { ok: false, message: "Aucun visage enregistré pour cet employé." };
+  }
+  if (methode === "empreinte" && !empreinte) {
+    return { ok: false, message: "Aucune empreinte enregistrée pour cet employé." };
   }
 
   const matricule = employe.matricule?.trim();

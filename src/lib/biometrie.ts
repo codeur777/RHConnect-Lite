@@ -1,14 +1,8 @@
-/** Modèles biométriques locaux, chiffrés AES-GCM, et enrôlement forcé. */
+/** Modèles biométriques locaux, chiffrés AES-GCM, et enrôlement par l'Admin. */
 
-import { verifierCodeActivation } from "./badge";
 import { chiffrerModele, dechiffrerModele } from "./cleBiometrie";
-import { codeAleatoire6, empreinteSha256 } from "./crypto";
 import { journaliser, query, transaction } from "./db";
 import { testerAgent, identifierEmpreinte as identifierEmpreinteSurAgent } from "./empreinte";
-import {
-  empreinteAppareilDisponible,
-  identifierEmpreinteAppareilMulti,
-} from "./empreinteAppareil";
 
 export interface ModeleVisage {
   type: "visage";
@@ -38,16 +32,8 @@ function validerModele(modele: ModeleBiometrie): void {
   if (modele.type === "visage" && (modele.descripteurs.length < 3 || modele.descripteurs.length > 5)) {
     throw new Error("Trois à cinq descripteurs faciaux sont requis.");
   }
-  if (modele.type === "empreinte") {
-    /* Lecteur matériel : trois poses. Capteur PC/téléphone (WebAuthn) : une seule. */
-    const attendu = modele.lecteurId === "webauthn" ? 1 : 3;
-    if (modele.templates.length !== attendu) {
-      throw new Error(
-        attendu === 1
-          ? "Une seule pose du doigt est requise pour le capteur de l'appareil."
-          : "Trois poses du même doigt sont requises pour le lecteur.",
-      );
-    }
+  if (modele.type === "empreinte" && modele.templates.length !== 3) {
+    throw new Error("Trois poses du même doigt sont requises pour le lecteur.");
   }
 }
 
@@ -62,75 +48,12 @@ function distanceEuclidienne(a: number[], b: number[]): number {
 }
 
 /**
- * Enrôlement : exige le code d'activation remis en main propre. Tout est
- * appliqué en une transaction : modèle chiffré, statut `enrole`, consommation
- * du code et journal.
+ * Enrôlement Admin : ajoute une modalité (visage ou empreinte) sans code
+ * d'activation. La transaction chiffre le modèle, marque l'employé comme
+ * enrôlé et journalise l'opération. L'employé peut être créé sans biométrie et
+ * être enrôlé plus tard depuis la liste des employés.
  */
-export async function enrollerBiometrie(options: {
-  utilisateurId: string;
-  codeActivation: string;
-  modele: ModeleBiometrie;
-}): Promise<void> {
-  const { utilisateurId, codeActivation, modele } = options;
-  const utilisateurs = await query<{ statut_biometrie: string; role: string }>(
-    "SELECT statut_biometrie, role FROM utilisateurs WHERE id = ? AND actif = 1",
-    [utilisateurId],
-  );
-  if (!utilisateurs.length || utilisateurs[0].role !== "employe") {
-    throw new Error("Employé introuvable.");
-  }
-  if (utilisateurs[0].statut_biometrie === "enrole") {
-    throw new Error("Cet employé est déjà enrôlé.");
-  }
-  if (!(await verifierCodeActivation(utilisateurId, codeActivation))) {
-    throw new Error("Code d'activation incorrect ou déjà consommé.");
-  }
-  validerModele(modele);
-
-  const { chiffre, iv } = await chiffrerModele(modele);
-  const maintenant = new Date().toISOString();
-  await transaction([
-    {
-      sql: "DELETE FROM biometries WHERE utilisateur_id = ? AND type = ?",
-      bind: [utilisateurId, modele.type],
-    },
-    {
-      sql: `INSERT INTO biometries
-              (id, utilisateur_id, type, modele_chiffre, iv, lecteur_id, cree_le)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      bind: [
-        globalThis.crypto.randomUUID(),
-        utilisateurId,
-        modele.type,
-        chiffre,
-        iv,
-        modele.type === "empreinte" ? modele.lecteurId : "",
-        maintenant,
-      ],
-    },
-    {
-      sql: `UPDATE utilisateurs
-               SET statut_biometrie = 'enrole', code_activation_hash = NULL
-             WHERE id = ?`,
-      bind: [utilisateurId],
-    },
-    {
-      sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'biometrie_enrolee', ?, ?, ?)",
-      bind: [
-        globalThis.crypto.randomUUID(),
-        utilisateurId,
-        `${modele.type} · chiffré AES-GCM · aucun photo conservée`,
-        maintenant,
-      ],
-    },
-  ]);
-}
-
-/**
- * Ajoute la seconde modalité après un premier enrôlement réussi. Le code
- * d'activation étant consommé, il n'est pas redemandé ici.
- */
-export async function ajouterModaliteBiometrique(options: {
+export async function enregistrerBiometrie(options: {
   utilisateurId: string;
   modele: ModeleBiometrie;
 }): Promise<void> {
@@ -140,11 +63,9 @@ export async function ajouterModaliteBiometrique(options: {
     [utilisateurId],
   );
   if (!utilisateurs.length || utilisateurs[0].role !== "employe") {
-    throw new Error("Employé introuvable.");
+    throw new Error("Employé introuvable ou désactivé.");
   }
-  if (utilisateurs[0].statut_biometrie !== "enrole") {
-    throw new Error("Premier enrôlement obligatoire : scannez le badge et saisissez le code.");
-  }
+
   const existants = await query<{ id: string }>(
     "SELECT id FROM biometries WHERE utilisateur_id = ? AND type = ? LIMIT 1",
     [utilisateurId, modele.type],
@@ -152,19 +73,19 @@ export async function ajouterModaliteBiometrique(options: {
   if (existants.length) {
     throw new Error(
       modele.type === "visage"
-        ? "Le modèle facial est déjà enregistré."
-        : "Le modèle d'empreinte est déjà enregistré.",
+        ? "Le visage de cet employé est déjà enregistré."
+        : "L'empreinte de cet employé est déjà enregistrée.",
     );
   }
+
   validerModele(modele);
 
   const { chiffre, iv } = await chiffrerModele(modele);
   const maintenant = new Date().toISOString();
+  const premiereModalite = utilisateurs[0].statut_biometrie !== "enrole";
+  const action = premiereModalite ? "biometrie_enrolee" : "biometrie_modale_ajoutee";
+
   await transaction([
-    {
-      sql: "DELETE FROM biometries WHERE utilisateur_id = ? AND type = ?",
-      bind: [utilisateurId, modele.type],
-    },
     {
       sql: `INSERT INTO biometries
               (id, utilisateur_id, type, modele_chiffre, iv, lecteur_id, cree_le)
@@ -180,11 +101,16 @@ export async function ajouterModaliteBiometrique(options: {
       ],
     },
     {
-      sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'biometrie_modale_ajoutee', ?, ?, ?)",
+      sql: "UPDATE utilisateurs SET statut_biometrie = 'enrole' WHERE id = ?",
+      bind: [utilisateurId],
+    },
+    {
+      sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, ?, ?, ?, ?)",
       bind: [
         globalThis.crypto.randomUUID(),
+        action,
         utilisateurId,
-        `${modele.type} · chiffré AES-GCM`,
+        `${modele.type} · chiffré AES-GCM · aucune donnée en clair`,
         maintenant,
       ],
     },
@@ -340,52 +266,29 @@ export async function identifierEmpreinteAgent(): Promise<{
   return { ...resultat, tentative: true };
 }
 
-/** Identification 1:N via le capteur de l'appareil (WebAuthn, une seule pose). */
-export async function identifierEmpreinteAppareil(): Promise<{
-  ok: boolean;
-  utilisateurId?: string;
-  message: string;
-  tentative: boolean;
-}> {
-  if (!empreinteAppareilDisponible()) {
-    return {
-      ok: false,
-      message: "Capteur biométrique indisponible : ouvrez le poste en HTTPS.",
-      tentative: false,
-    };
-  }
-  const candidats = await lireEmpreintes(ligne => ligne.lecteur_id === "webauthn");
-  if (!candidats.length) {
-    return { ok: false, message: "Aucune empreinte de l'appareil enregistrée.", tentative: false };
-  }
-  const resultat = await identifierEmpreinteAppareilMulti(candidats);
-  if (!resultat.ok) await journaliser("biometrie_refus", "", "empreinte WebAuthn 1:N");
-  return { ...resultat, tentative: true };
-}
-
-/** Réinitialisation Admin : le code d'activation précédent devient invalide. */
-export async function reinitialiserBiometrie(utilisateurId: string): Promise<string> {
+/** Réinitialisation Admin : supprime tous les modèles et repasse l'employé à non enrôlé. */
+export async function reinitialiserBiometrie(utilisateurId: string): Promise<void> {
   const utilisateurs = await query<{ role: string }>(
     "SELECT role FROM utilisateurs WHERE id = ? AND actif = 1",
     [utilisateurId],
   );
   if (!utilisateurs.length || utilisateurs[0].role !== "employe") {
-    throw new Error("Employé introuvable.");
+    throw new Error("Employé introuvable ou désactivé.");
   }
-  const nouveauCode = codeAleatoire6();
-  const hash = await empreinteSha256(nouveauCode);
   await transaction([
     { sql: "DELETE FROM biometries WHERE utilisateur_id = ?", bind: [utilisateurId] },
     {
-      sql: `UPDATE utilisateurs
-               SET statut_biometrie = 'non_enrole', code_activation_hash = ?
-             WHERE id = ?`,
-      bind: [hash, utilisateurId],
+      sql: "UPDATE utilisateurs SET statut_biometrie = 'non_enrole' WHERE id = ?",
+      bind: [utilisateurId],
     },
     {
-      sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'biometrie_reinitialisee', ?, '', ?)",
-      bind: [globalThis.crypto.randomUUID(), utilisateurId, new Date().toISOString()],
+      sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'biometrie_reinitialisee', ?, ?, ?)",
+      bind: [
+        globalThis.crypto.randomUUID(),
+        utilisateurId,
+        "Modèles supprimés · ré-enrôlement depuis la liste des employés",
+        new Date().toISOString(),
+      ],
     },
   ]);
-  return nouveauCode;
 }

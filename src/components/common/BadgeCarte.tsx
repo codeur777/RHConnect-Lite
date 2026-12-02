@@ -6,49 +6,13 @@ interface Props {
   nom: string;
   matricule?: string | null;
   qr: string;
-  codeActivation: string | null;
   payloadQr: string;
   compact?: boolean;
 }
 
-/** Repli pour les navigateurs qui refusent l'API Clipboard sans gesture utilisateur. */
-function copierTexteFallback(texte: string): boolean {
-  const zone = document.createElement("textarea");
-  zone.value = texte;
-  zone.setAttribute("readonly", "");
-  zone.style.position = "fixed";
-  zone.style.opacity = "0";
-  document.body.appendChild(zone);
-  zone.select();
-  try {
-    return document.execCommand("copy");
-  } catch {
-    return false;
-  } finally {
-    zone.remove();
-  }
-}
-
-/** Carte de remise du badge : copie du code d'activation et de l'image QR. */
-export default function BadgeCarte({ prenom, nom, matricule, qr, codeActivation, payloadQr, compact }: Props) {
+/** Carte de remise du badge : le QR est copié ou remis en main propre. */
+export default function BadgeCarte({ prenom, nom, matricule, qr, payloadQr, compact }: Props) {
   const toast = useToast();
-
-  const copierCode = async () => {
-    if (!codeActivation) {
-      toast.attention("Aucun code actif : générez un nouveau code d'activation.");
-      return;
-    }
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error("Presse-papiers indisponible");
-      await navigator.clipboard.writeText(codeActivation);
-    } catch {
-      if (!copierTexteFallback(codeActivation)) {
-        toast.erreur("Copie impossible : sélectionnez le code manuellement.");
-        return;
-      }
-    }
-    toast.succes("Code d'activation copié dans le presse-papiers.");
-  };
 
   const copierImage = async () => {
     try {
@@ -84,21 +48,7 @@ export default function BadgeCarte({ prenom, nom, matricule, qr, codeActivation,
               {matricule || "—"}
             </strong>
           </p>
-          <p>
-            Code à saisir lors de la première soumission de la carte :{" "}
-            <strong className="font-mono text-lg text-gray-900 dark:text-white">
-              {codeActivation || "Code initial non réaffichable"}
-            </strong>
-          </p>
           <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={copierCode}
-              className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-xs font-medium text-white hover:bg-brand-700"
-            >
-              <CopyIcon className="size-4" aria-hidden="true" />
-              Copier le code d'activation
-            </button>
             <button
               type="button"
               onClick={copierImage}
@@ -110,8 +60,8 @@ export default function BadgeCarte({ prenom, nom, matricule, qr, codeActivation,
           </div>
           <p className="break-all font-mono text-xs">{payloadQr}</p>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Le jeton du badge est conservé sous forme d'empreinte SHA-256 ; seul le QR et le code sont
-            remis en main propre.
+            Le jeton du badge est conservé sous forme d'empreinte SHA-256 ; seul le QR est remis en main
+            propre. L'enrôlement biométrique se fait séparément depuis la liste des employés.
           </p>
         </div>
       </div>

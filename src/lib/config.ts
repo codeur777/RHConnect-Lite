@@ -127,8 +127,8 @@ export function etapesInstallation(options: {
     {
       sql: `INSERT INTO utilisateurs
               (id, nom, prenom, matricule, email, pass_hash, sel, role, poste_id,
-               statut_biometrie, code_activation_hash, actif, cree_le)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', NULL, 'non_enrole', NULL, 1, ?)`,
+               statut_biometrie, actif, cree_le)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', NULL, 'non_enrole', 1, ?)`,
       bind: [admin.id, admin.nom, admin.prenom, matricule, admin.email, admin.hash, admin.sel, maintenant],
     },
     etapeMeta("etat_installation", "installe"),

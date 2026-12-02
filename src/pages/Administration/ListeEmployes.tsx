@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import BadgeInfosDialog from "../../components/common/BadgeInfosDialog";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
-import { EyeIcon, PlusIcon, TrashBinIcon } from "../../icons";
+import EnrolementBiometrieDialog from "../../components/common/EnrolementBiometrieDialog";
+import { EyeIcon, FingerprintIcon, PlusIcon, TrashBinIcon } from "../../icons";
 import { useToast } from "../../context/toast";
 import {
   listerEmployes,
@@ -21,6 +22,7 @@ export default function ListeEmployes() {
   const [chargement, setChargement] = useState(true);
   const [employeASupprimer, setEmployeASupprimer] = useState<Employe | null>(null);
   const [employeAAfficherId, setEmployeAAfficherId] = useState<string | null>(null);
+  const [employeAEnrolerId, setEmployeAEnrolerId] = useState<string | null>(null);
 
   const recharger = useCallback(async () => {
     const [listePostes, listeEmployes] = await Promise.all([listerPostes(), listerEmployes()]);
@@ -62,6 +64,7 @@ export default function ListeEmployes() {
   };
 
   const employeAAfficher = employes.find(employe => employe.id === employeAAfficherId) ?? null;
+  const employeAEnroler = employes.find(employe => employe.id === employeAEnrolerId) ?? null;
 
   return (
     <div className="space-y-6">
@@ -119,7 +122,28 @@ export default function ListeEmployes() {
                     ))}
                   </select>
                 </td>
-                <td className="px-5 py-3">{employe.statut_biometrie}</td>
+                <td className="px-5 py-3">
+                  <div className="flex flex-wrap gap-1 text-xs">
+                    <span
+                      className={`rounded px-2 py-0.5 ${
+                        employe.visage_enregistre
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                      }`}
+                    >
+                      Visage
+                    </span>
+                    <span
+                      className={`rounded px-2 py-0.5 ${
+                        employe.empreinte_enregistre
+                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
+                      }`}
+                    >
+                      Empreinte
+                    </span>
+                  </div>
+                </td>
                 <td className="px-5 py-3">{employe.badge_present ? "présent" : "absent"}</td>
                 <td className="px-5 py-3">
                   <button
@@ -143,6 +167,25 @@ export default function ListeEmployes() {
                     >
                       <EyeIcon className="size-4" aria-hidden="true" />
                       Voir les infos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEmployeAEnrolerId(employe.id)}
+                      disabled={
+                        !employe.actif ||
+                        Boolean(employe.visage_enregistre && employe.empreinte_enregistre)
+                      }
+                      title={
+                        !employe.actif
+                          ? "Employé désactivé"
+                          : employe.visage_enregistre && employe.empreinte_enregistre
+                            ? "Biométrie déjà complète"
+                            : "Enregistrer le visage et/ou l'empreinte"
+                      }
+                      className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline disabled:cursor-not-allowed disabled:text-gray-400 disabled:no-underline dark:text-brand-400 dark:disabled:text-gray-600"
+                    >
+                      <FingerprintIcon className="size-4" aria-hidden="true" />
+                      Enregistrer la biométrie
                     </button>
                     <button
                       type="button"
@@ -178,6 +221,12 @@ export default function ListeEmployes() {
       <BadgeInfosDialog
         employe={employeAAfficher}
         onFermer={() => setEmployeAAfficherId(null)}
+      />
+
+      <EnrolementBiometrieDialog
+        employe={employeAEnroler}
+        onFermer={() => setEmployeAEnrolerId(null)}
+        onEnrole={recharger}
       />
 
       <ConfirmDialog

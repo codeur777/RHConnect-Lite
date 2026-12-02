@@ -16,7 +16,7 @@ import { query, transaction } from "../../lib/db";
 
 const ETAPES = ["Google Sheet", "Compte Admin"];
 const APPAREILS: { valeur: TypeAppareil; libelle: string }[] = [
-  { valeur: "mobile", libelle: "Mobile (visage ou WebAuthn)" },
+  { valeur: "mobile", libelle: "Mobile (visage)" },
   { valeur: "pc", libelle: "PC (visage)" },
   { valeur: "pc-empreinte", libelle: "PC avec lecteur d'empreinte USB" },
 ];

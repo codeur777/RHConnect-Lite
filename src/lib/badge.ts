@@ -109,14 +109,3 @@ export async function chargerBadgeUtilisateur(utilisateurId: string): Promise<st
   );
   return lignes[0]?.payload_qr ?? null;
 }
-
-/** Le code d'activation n'est conservé que haché ; comparaison locale. */
-export async function verifierCodeActivation(utilisateurId: string, code: string): Promise<boolean> {
-  const lignes = await query<{ code_activation_hash: string | null }>(
-    "SELECT code_activation_hash FROM utilisateurs WHERE id = ? AND role = 'employe' AND actif = 1",
-    [utilisateurId],
-  );
-  const hashAttendu = lignes[0]?.code_activation_hash;
-  if (!hashAttendu || !/^\d{6}$/.test(code.trim())) return false;
-  return (await empreinteSha256(code.trim())) === hashAttendu;
-}

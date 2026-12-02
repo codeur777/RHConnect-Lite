@@ -10,27 +10,16 @@ import {
   chargerBadgeUtilisateur,
   chargerEmployeParId,
   verifierBadge,
-  verifierCodeActivation,
   type EmployeBadge,
 } from "../../lib/badge";
 import {
-  ajouterModaliteBiometrique,
   chargerBiometrie,
-  enrollerBiometrie,
   identifierEmpreinteAgent,
-  identifierEmpreinteAppareil,
   identifierVisage,
   listerModalitesBiometrie,
   verifierVisage,
-  type ModeleBiometrie,
 } from "../../lib/biometrie";
-import { query } from "../../lib/db";
-import { capturerTemplatesEnrolement, verifierEmpreinte, testerAgent } from "../../lib/empreinte";
-import {
-  empreinteAppareilDisponible,
-  enrollerEmpreinteAppareil,
-  verifierEmpreinteAppareil,
-} from "../../lib/empreinteAppareil";
+import { verifierEmpreinte, testerAgent } from "../../lib/empreinte";
 import { verifierAntiTriche } from "../../lib/etatPoste";
 import {
   enregistrerPointage,
@@ -42,11 +31,11 @@ import {
 import { scannerBadgeQr, scanQrDisponible } from "../../lib/qrScan";
 import { actualiserNotificationsRetards } from "../../lib/notifications";
 import { synchroniserMaintenant } from "../../lib/sync";
-import { capturerDescripteurVerification, capturerModeleVisage } from "../../lib/visage";
+import { capturerDescripteurVerification } from "../../lib/visage";
 
 type GenreMessage = "info" | "succes" | "erreur";
 type Methode = "visage" | "empreinte";
-type Etape = "methode" | "badge" | "enrolement" | "validation" | "choix-pointage" | null;
+type Etape = "methode" | "badge" | "validation" | "choix-pointage" | null;
 
 interface Modalites {
   visage: boolean;
@@ -80,16 +69,13 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const { utilisateur, deconnecter } = useSession();
   const { rafraichir: rafraichirFile } = useFile();
   const toast = useToast();
-  const [saisieQr, setSaisieQr] = useState("");
   const [employe, setEmploye] = useState<EmployeBadge | null>(null);
   const [modalites, setModalites] = useState<Modalites>(MODALITES_VIDES);
   const [occupe, setOccupe] = useState(false);
   const [consigne, setConsigne] = useState("");
   const [etape, setEtape] = useState<Etape>(null);
   const [typeEnAttente, setTypeEnAttente] = useState<TypePointage | null>(null);
-  const [codeActivation, setCodeActivation] = useState("");
   const [scanActif, setScanActif] = useState(false);
-  const [typeAppareil, setTypeAppareil] = useState("mobile");
   const [dernierPointage, setDernierPointage] = useState<PointageCree | null>(null);
   const [apercuCamera, setApercuCamera] = useState<"qr" | "visage" | null>(null);
   const controleurScan = useRef<AbortController | null>(null);
@@ -108,14 +94,12 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const reinitialiser = useCallback(() => {
     setEtape(null);
     setTypeEnAttente(null);
-    setCodeActivation("");
   }, []);
 
   /** Fin d'une session de pointage : les données de la personne quittent l'écran. */
   const annulerPointage = useCallback(() => {
     reinitialiser();
     setEmploye(null);
-    setSaisieQr("");
   }, [reinitialiser]);
 
   const actualiserModalites = useCallback(async (utilisateurId: string): Promise<Modalites> => {
@@ -125,38 +109,23 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   }, []);
 
   /**
-   * Message de rappel avec action cliquable. Le toast disparaît après 5 s :
-   * la personne suivante ne peut donc pas l'utiliser.
+   * Rappel informatif : l'enrôlement se fait uniquement côté Admin, depuis la
+   * liste des employés. Aucun ajout de biométrie n'est proposé au pointage.
    */
   const signalerManque = useCallback(
     (etat: Modalites, cible: EmployeBadge) => {
       const manquant: Methode | null = !etat.visage ? "visage" : !etat.empreinte ? "empreinte" : null;
-      if (!manquant || cible.statut_biometrie !== "enrole") return;
+      if (!manquant) return;
       toast.attention(
-        `Votre enregistrement est bien fait, merci. Il vous manque ${libelleMethode(manquant)}.`,
-        {
-          action: {
-            libelle: manquant === "visage" ? "Enregistrer le visage" : "Enregistrer l'empreinte",
-            onClick: () => {
-              reinitialiser();
-              setEtape("enrolement");
-            },
-          },
-        },
+        `Biométrie incomplète pour ${cible.prenom} ${cible.nom} : ${libelleMethode(manquant)} n'est pas enregistré. L'administrateur peut compléter l'enrôlement depuis la liste des employés.`,
       );
     },
-    [reinitialiser, toast],
+    [toast],
   );
 
   useEffect(() => {
     let actif = true;
     (async () => {
-      const configurations = await query<{ type_appareil: string }>(
-        "SELECT type_appareil FROM configuration LIMIT 1",
-      );
-      if (!actif) return;
-      setTypeAppareil(configurations[0]?.type_appareil ?? "mobile");
-
       if (utilisateur?.role === "employe") {
         const badge = await chargerBadgeUtilisateur(utilisateur.id);
         if (!actif) return;
@@ -164,7 +133,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
           informer("Aucun badge actif n'est associé à votre compte. Contactez l'administrateur.", "erreur");
           return;
         }
-        setSaisieQr(badge);
         const verification = await verifierBadge(badge);
         if (!actif || !verification.ok || !verification.employe) return;
         setEmploye(verification.employe);
@@ -183,13 +151,9 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     };
   }, [utilisateur?.id, utilisateur?.role, informer, actualiserModalites, signalerManque]);
 
-  /** Vérifie le QR (ou la chaîne saisie) puis ouvre l'étape adaptée au statut. */
+  /** Vérifie le QR puis ouvre l'étape adaptée aux modalités déjà enregistrées. */
   async function appliquerBadge(charge: string): Promise<boolean> {
     const texte = charge.trim();
-    if (/^\d{6}$/.test(texte)) {
-      informer("Code d'activation invalide : il n'est utilisable qu'une seule fois. Scannez le badge.", "erreur");
-      return false;
-    }
     const verification = await verifierBadge(texte);
     if (!verification.ok || !verification.employe) {
       informer(verification.message, "erreur");
@@ -198,31 +162,30 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     }
     const cible = verification.employe;
     const etat = await actualiserModalites(cible.id);
-    setSaisieQr(charge);
     setEmploye(cible);
     informer(`Badge reconnu : ${cible.prenom} ${cible.nom}.`, "succes");
     const complet = etat.visage && etat.empreinte;
     const auMoinsUne = etat.visage || etat.empreinte;
 
+    if (!auMoinsUne) {
+      setEtape(null);
+      informer(
+        `Aucune biométrie enregistrée pour ${cible.prenom} ${cible.nom}. L'administrateur doit l'enrôler depuis la liste des employés.`,
+        "erreur",
+      );
+      return true;
+    }
+
     if (!typeEnAttente) {
-      /* Le badge identifie : une seule biométrie valide suffit pour pointer. */
-      if (auMoinsUne) {
-        if (!complet) {
-          informer(
-            `Il vous manque ${libelleMethode(!etat.visage ? "visage" : "empreinte")}. Vous pouvez déjà pointer.`,
-          );
-        }
-        setEtape("choix-pointage");
-      } else {
-        setEtape("enrolement");
+      if (!complet) {
+        signalerManque(etat, cible);
       }
-    } else if (cible.statut_biometrie === "non_enrole" || !auMoinsUne) {
-      setEtape("enrolement");
+      setEtape("choix-pointage");
     } else if (complet) {
       /* Visage ET empreinte présents : le badge suffit, sans nouvelle capture. */
       setOccupe(true);
       try {
-        await finaliserPointage({ type: typeEnAttente, employe: cible }, "badge", etat);
+        await finaliserPointage({ type: typeEnAttente, employe: cible }, "badge");
       } catch (erreur) {
         informer(texteErreur(erreur), "erreur");
       } finally {
@@ -237,7 +200,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
 
   async function lancerScan() {
     if (!scanQrDisponible()) {
-      informer("Scan natif indisponible : collez la chaîne RHCL:… du badge dans le champ.", "erreur");
+      informer("Scan natif indisponible sur ce navigateur : utilisez un navigateur Chromium récent.", "erreur");
       return;
     }
     const controleur = new AbortController();
@@ -288,7 +251,19 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       const antiTriche = await verifierAntiTriche();
       if (!antiTriche.ok) throw new Error(antiTriche.message);
       setTypeEnAttente(type);
-      setEtape("validation");
+      const etat = await actualiserModalites(employe.id);
+      if (etat.visage && etat.empreinte) {
+        /* Badge seul autorisé : visage ET empreinte sont enregistrés. */
+        await finaliserPointage({ type, employe }, "badge");
+      } else if (etat.visage || etat.empreinte) {
+        setEtape("validation");
+      } else {
+        informer(
+          `Aucune biométrie enregistrée pour ${employe.prenom}. L'administrateur doit l'enrôler depuis la liste des employés.`,
+          "erreur",
+        );
+        setEtape(null);
+      }
     } catch (erreur) {
       informer(texteErreur(erreur), "erreur");
     } finally {
@@ -324,12 +299,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
         const descripteur = await capturerDescripteurVerification(setConsigne, videoRef.current);
         identification = await identifierVisage(descripteur);
       } else {
-        const capteurAppareil =
-          typeAppareil === "mobile" ||
-          (empreinteAppareilDisponible() && typeAppareil !== "pc-empreinte");
-        identification = capteurAppareil
-          ? await identifierEmpreinteAppareil()
-          : await identifierEmpreinteAgent();
+        identification = await identifierEmpreinteAgent();
       }
 
       const cible = identification.utilisateurId
@@ -356,7 +326,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
 
       setEmploye(cible);
       informer(identification.message, "succes");
-      await finaliserPointage({ type: typeEnAttente, employe: cible }, methode, etat);
+      await finaliserPointage({ type: typeEnAttente, employe: cible }, methode);
     } catch (erreur) {
       informer(texteErreur(erreur), "erreur");
     } finally {
@@ -366,11 +336,10 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     }
   }
 
-  /** Écriture du pointage, synchronisation puis rappel de la modalité manquante. */
+  /** Écriture du pointage puis synchronisation immédiate. */
   async function finaliserPointage(
     attente: PointageEnAttente,
     methode: MethodePointage,
-    etat: Modalites,
   ): Promise<void> {
     setConsigne("Écriture du pointage…");
     const resultat = await enregistrerPointage({
@@ -398,7 +367,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
         : `${resultat.message} Synchronisation différée : ${synchronisation.message}`,
       "succes",
     );
-    signalerManque(etat, { ...attente.employe, statut_biometrie: "enrole" });
   }
 
   async function verifierEtEnregistrer(attente: PointageEnAttente, methode: Methode) {
@@ -417,108 +385,16 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
         if (!biometrie || biometrie.modele.type !== "empreinte") {
           throw new Error("Aucune correspondance : aucune empreinte enregistrée sur ce poste.");
         }
-        if (biometrie.lecteur_id === "webauthn") {
-          setConsigne("Placez le doigt sur le capteur de l'appareil…");
-          const resultat = await verifierEmpreinteAppareil(biometrie.modele.templates);
-          if (!resultat.ok) throw new Error(resultat.message);
-        } else {
-          const sante = await testerAgent();
-          if (!sante.ok) throw new Error(`Lecteur indisponible : ${sante.message}`);
-          setConsigne("Placez le doigt sur le lecteur…");
-          const resultat = await verifierEmpreinte({
-            templates: biometrie.modele.templates,
-            lecteur_id_enrole: biometrie.lecteur_id,
-          });
-          if (!resultat.ok) throw new Error(resultat.message);
-        }
-      }
-      const etat = await actualiserModalites(attente.employe.id);
-      await finaliserPointage(attente, methode, etat);
-    } catch (erreur) {
-      informer(texteErreur(erreur), "erreur");
-    } finally {
-      setOccupe(false);
-      setApercuCamera(null);
-      setConsigne("");
-      setCodeActivation("");
-    }
-  }
-
-  /** Enrôlement : le code est demandé seulement pour la première modalité. */
-  async function realiserEnrolement(
-    methode: Methode,
-    sourceEmpreinte: "agent" | "appareil" = "agent",
-  ) {
-    if (!employe) return;
-    const dejaEnrole =
-      employe.statut_biometrie === "enrole" || modalites.visage || modalites.empreinte;
-    if (!dejaEnrole) {
-      if (!/^\d{6}$/.test(codeActivation.trim())) {
-        informer("Le code d'activation doit contenir six chiffres.", "erreur");
-        return;
-      }
-      if (!(await verifierCodeActivation(employe.id, codeActivation.trim()))) {
-        informer("Code d'activation incorrect ou déjà consommé.", "erreur");
-        return;
-      }
-    }
-    setOccupe(true);
-    setConsigne("Préparation de la biométrie…");
-    informer("");
-    try {
-      let modele: ModeleBiometrie;
-      if (methode === "visage") {
-        setApercuCamera("visage");
-        setConsigne("Enrôlement facial : suivez les trois consignes affichées.");
-        modele = await capturerModeleVisage(setConsigne, videoRef.current);
-      } else if (sourceEmpreinte === "appareil") {
-        setConsigne("Placez le doigt sur le capteur de l'appareil…");
-        const capture = await enrollerEmpreinteAppareil(employe.id, employe.email);
-        modele = {
-          type: "empreinte",
-          templates: capture.templates,
-          lecteurId: capture.lecteurId,
-        };
-      } else {
         const sante = await testerAgent();
         if (!sante.ok) throw new Error(`Lecteur indisponible : ${sante.message}`);
-        setConsigne("Enrôlement : posez trois fois le même doigt sur le lecteur.");
-        const capture = await capturerTemplatesEnrolement();
-        modele = {
-          type: "empreinte",
-          templates: capture.templates,
-          lecteurId: capture.lecteur_id,
-        };
-      }
-
-      setConsigne("Chiffrement et enregistrement du modèle…");
-      if (dejaEnrole) {
-        /* Le code à usage unique a déjà été consommé : on ajoute seulement la modalité. */
-        await ajouterModaliteBiometrique({ utilisateurId: employe.id, modele });
-      } else {
-        await enrollerBiometrie({
-          utilisateurId: employe.id,
-          codeActivation: codeActivation.trim(),
-          modele,
+        setConsigne("Placez le doigt sur le lecteur…");
+        const resultat = await verifierEmpreinte({
+          templates: biometrie.modele.templates,
+          lecteur_id_enrole: biometrie.lecteur_id,
         });
+        if (!resultat.ok) throw new Error(resultat.message);
       }
-      const etat = await actualiserModalites(employe.id);
-      setCodeActivation("");
-      setEmploye({ ...employe, statut_biometrie: "enrole" });
-      const manquantApres: Methode | null = !etat.visage ? "visage" : !etat.empreinte ? "empreinte" : null;
-      informer(
-        typeEnAttente
-          ? `${dejaEnrole ? "Modalité ajoutée" : "Enrôlement terminé"}. Pointage enregistré avec cette méthode.`
-          : etat.visage && etat.empreinte
-            ? "Biométrie complète : vous pouvez pointer."
-            : `${dejaEnrole ? "Modalité ajoutée" : "Enrôlement terminé"}. Il vous manque ${libelleMethode(manquantApres!)}.`,
-        "succes",
-      );
-      if (typeEnAttente) {
-        await finaliserPointage({ type: typeEnAttente, employe }, methode, etat);
-      } else if (etat.visage && etat.empreinte) {
-        setEtape("choix-pointage");
-      }
+      await finaliserPointage(attente, methode);
     } catch (erreur) {
       informer(texteErreur(erreur), "erreur");
     } finally {
@@ -529,8 +405,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   }
 
   const libelleAction = typeEnAttente ? LIBELLES_POINTAGE[typeEnAttente] : "";
-  const enrolementPartiel =
-    !!employe && (employe.statut_biometrie === "enrole" || modalites.visage || modalites.empreinte);
 
   return (
     <div
@@ -572,30 +446,17 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       <FloatingActions onPointage={preparerPointage} occupe={occupe || !!etape} />
 
       <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
-        <h2 className="font-semibold text-gray-900 dark:text-white">Badge de pointage</h2>
+        <h2 className="font-semibold text-gray-900 dark:text-white">Identification par badge</h2>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          La chaîne du badge est vérifiée par empreinte SHA-256 du jeton, jamais par simple lecture du QR.
+          Présentez le QR du badge devant la caméra. Le jeton est vérifié par empreinte SHA-256, jamais
+          par simple lecture du QR. Aucune saisie de code n'est demandée.
         </p>
-        <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-          <input
-            value={saisieQr}
-            onChange={evenement => setSaisieQr(evenement.target.value)}
-            placeholder="RHCL:jeton"
-            className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-          />
-          <button
-            type="button"
-            onClick={() => appliquerBadge(saisieQr.trim())}
-            disabled={!saisieQr.trim() || occupe}
-            className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            Valider le badge
-          </button>
+        <div className="mt-4 flex flex-wrap gap-3">
           <button
             type="button"
             onClick={lancerScan}
-            disabled={scanActif}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200 disabled:opacity-50"
+            disabled={scanActif || occupe}
+            className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
           >
             {scanActif ? (
               "Scan en cours…"
@@ -644,13 +505,11 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       <section className="rounded-2xl bg-white p-6 text-sm text-gray-600 shadow-sm dark:bg-gray-900 dark:text-gray-300">
         <h2 className="font-semibold text-gray-900 dark:text-white">Règles du poste</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Première utilisation : identifiez-vous avec le badge, puis enrôlez le visage ou l'empreinte avec le code remis en main propre.</li>
+          <li>L'enrôlement biométrique est réalisé par l'administrateur depuis la liste des employés ; il peut être fait après la création du compte.</li>
           <li>Le badge seul valide le pointage uniquement si le visage ET l'empreinte sont enregistrés ; sinon une vérification biométrique reste obligatoire.</li>
           <li>Les méthodes non enregistrées retournent « aucune correspondance » après comparaison réelle.</li>
-          <li>Le code d'activation est à usage unique : après enrôlement, il devient invalide.</li>
           <li>Le visage utilise trois poses et des descripteurs chiffrés : aucune photo n'est conservée.</li>
-          <li>L'empreinte reste sur le poste via l'agent local ; un lecteur indisponible est signalé.</li>
-          <li>Type d'appareil déclaré : {typeAppareil}.</li>
+          <li>L'empreinte reste sur le poste via l'agent local et le lecteur USB ; un lecteur indisponible est signalé.</li>
         </ul>
       </section>
 
@@ -661,8 +520,8 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
               Choisir la méthode — {libelleAction}
             </h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Première utilisation : passez par le badge. Sinon, lancez directement la caméra ou le
-              lecteur : la biométrie sera comparée à tous les employés enrôlés.
+              Scannez le badge pour identifier l'employé, ou lancez directement la caméra ou le lecteur :
+              la biométrie sera comparée à tous les employés enrôlés.
             </p>
             <div className="mt-5 grid gap-3">
               <button
@@ -671,7 +530,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
                 className="inline-flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100"
               >
                 <CameraIcon className="size-5" aria-hidden="true" />
-                Scan badge / code du badge
+                Scanner le badge QR
               </button>
               <button
                 type="button"
@@ -706,28 +565,14 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-900">
             <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Badge de pointage</h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Pointez le QR ou collez la chaîne RHCL:… remise lors de la création du badge.
+              Présentez le QR du badge devant la caméra. Aucun code n'est à saisir.
             </p>
             <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-              <input
-                value={saisieQr}
-                onChange={evenement => setSaisieQr(evenement.target.value)}
-                placeholder="RHCL:jeton"
-                className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-              />
-              <button
-                type="button"
-                onClick={() => appliquerBadge(saisieQr.trim())}
-                disabled={!saisieQr.trim()}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-              >
-                Valider
-              </button>
               <button
                 type="button"
                 onClick={lancerScan}
                 disabled={scanActif}
-                className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200 disabled:opacity-50"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
               >
                 <CameraIcon className="size-4" aria-hidden="true" />
                 Scanner le QR
@@ -740,84 +585,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
             >
               Annuler
             </button>
-          </div>
-        </div>
-      )}
-
-      {etape === "enrolement" && employe && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-lg space-y-4 rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-900">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
-              {enrolementPartiel ? "Compléter la biométrie" : "Premier enrôlement"}
-            </h2>
-            {enrolementPartiel ? (
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                {employe.prenom} {employe.nom} a déjà enregistré{" "}
-                {[
-                  modalites.visage ? "le visage" : null,
-                  modalites.empreinte ? "l'empreinte" : null,
-                ]
-                  .filter(Boolean)
-                  .join(" et ") || "une biométrie"}
-                . Le bouton correspondant est grisé : ajoutez uniquement la modalité manquante. Le code
-                d'activation n'est pas redemandé.
-              </p>
-            ) : (
-              <>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  {employe.prenom} {employe.nom} n'est pas encore enrôlé. Saisissez le code à six chiffres
-                  remis en main propre, puis choisissez la biométrie à enregistrer. Le code deviendra
-                  invalide après cette opération.
-                </p>
-                <input
-                  value={codeActivation}
-                  onChange={evenement => setCodeActivation(evenement.target.value.replace(/\D/g, "").slice(0, 6))}
-                  inputMode="numeric"
-                  placeholder="Code à 6 chiffres"
-                  className="w-full rounded-lg border border-gray-300 px-3 py-2 text-center font-mono text-lg tracking-widest dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                />
-              </>
-            )}
-            <div className="flex flex-wrap gap-3">
-              <button
-                type="button"
-                disabled={modalites.visage}
-                onClick={() => realiserEnrolement("visage")}
-                className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-indigo-600"
-              >
-                <UserCircleIcon className="size-4" aria-hidden="true" />
-                {modalites.visage ? "Visage déjà enregistré" : "Enrôler le visage"}
-              </button>
-              {typeAppareil !== "mobile" && (
-                <button
-                  type="button"
-                  disabled={modalites.empreinte}
-                  onClick={() => realiserEnrolement("empreinte")}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-gray-300 px-4 py-3 text-sm font-semibold dark:border-gray-600 dark:text-gray-200 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <FingerprintIcon className="size-4" aria-hidden="true" />
-                  {modalites.empreinte ? "Empreinte déjà enregistrée" : "Enrôler l'empreinte (lecteur)"}
-                </button>
-              )}
-              {empreinteAppareilDisponible() && (
-                <button
-                  type="button"
-                  disabled={modalites.empreinte}
-                  onClick={() => realiserEnrolement("empreinte", "appareil")}
-                  className="inline-flex flex-1 items-center justify-center gap-2 rounded-lg border border-indigo-300 bg-indigo-50 px-4 py-3 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-indigo-50 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200"
-                >
-                  <FingerprintIcon className="size-4" aria-hidden="true" />
-                  {modalites.empreinte ? "Empreinte déjà enregistrée" : "Enrôler l'empreinte de l'appareil"}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={reinitialiser}
-                className="w-full rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-500 dark:border-gray-700"
-              >
-                Annuler
-              </button>
-            </div>
           </div>
         </div>
       )}
@@ -874,12 +641,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
                 [
                   { methode: "visage" as const, icone: <UserCircleIcon className="size-5" aria-hidden="true" /> },
                   { methode: "empreinte" as const, icone: <FingerprintIcon className="size-5" aria-hidden="true" /> },
-                ]
-                  .filter(
-                    ({ methode }) =>
-                      methode !== "empreinte" || typeAppareil !== "mobile" || empreinteAppareilDisponible(),
-                  )
-                  .map(({ methode, icone }) => (
+                ].map(({ methode, icone }) => (
                     <button
                       key={methode}
                       type="button"
