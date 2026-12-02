@@ -1,4 +1,6 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
+> Depuis la refonte biométrie, l'enrôlement se fait **uniquement côté Admin** (liste des employés), sans code d'activation et sans capteur biométrique de l'appareil (WebAuthn). Les passages ci-dessous décrivant un enrôlement au pointage sont conservés comme historique ; le comportement actuel est décrit dans [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
 
 # Étape 4 — Pointage et biométrie locale (4 boutons + ⚙️)
 
@@ -13,17 +15,17 @@
 |---|---|---|
 | Actions flottantes | `src/components/pointage/FloatingActions.tsx` | 🟢 Arrivée, ⏸️ Pause, ▶️ Reprise, 🏁 Départ + ⚙️ |
 | Gate Admin | `src/components/pointage/ParametresGate.tsx` | e-mail + mot de passe de l'Admin, vérifiés en local (5 échecs → 15 min) |
-| Paramètres | `src/components/pointage/Parametres.tsx` | configuration du poste, agent d'empreinte, réinitialisation biométrique, nouveaux codes |
-| Écran de pointage | `src/pages/Pointage/Pointage.tsx` | badge, enrôlement forcé, choix biométrique, vérification, 4 boutons |
-| Badge | `src/lib/badge.ts` | syntaxe stricte `RHCL:<code>:<jeton>`, vérification par hash SHA-256, code d'activation |
+| Paramètres | `src/components/pointage/Parametres.tsx` | configuration du poste, agent d'empreinte, réinitialisation biométrique (sans code) |
+| Écran de pointage | `src/pages/Pointage/Pointage.tsx` | badge, biométrie directe, vérification, 4 boutons (l'enrôlement est côté Admin) |
+| Badge | `src/lib/badge.ts` | syntaxe stricte `RHCL:<jeton>`, vérification par hash SHA-256 ; plus de code d'activation |
 | Pointages | `src/lib/pointages.ts` | `pointages` + `sync_queue` + compteur anti-triche + journal en une transaction |
 | Anti-triche | `src/lib/licence.ts` (`verifierAntiTriche`) | signature Ed25519, `date_max_vue`, `heure_serveur_sync`, tolérance 5 min, refus à 50 non-synchronisés |
 | Biométrie | `src/lib/biometrie.ts` | enrôlement atomique, chiffrement, comparaison 1:N, réinitialisation |
 | Clé locale | `src/lib/cleBiometrie.ts` | AES-GCM 256 **non extractible** dans IndexedDB `rhcl-biometrie` |
-| Utilitaires | `src/lib/crypto.ts` | base64url, SHA-256, jeton 32 octets, code 6 chiffres |
+| Utilitaires | `src/lib/crypto.ts` | base64url, SHA-256, jeton 32 octets (le code à 6 chiffres a été retiré) |
 | Visage | `src/lib/visage.ts` | face-api.js local, 3 poses, vivacité par landmarks, 3 descripteurs 128-D |
 | Empreinte | `src/lib/empreinte.ts` | pont loopback vers l'agent Windows |
-| Scan QR | `src/lib/qrScan.ts` | `BarcodeDetector` natif, repli saisie manuelle |
+| Scan QR | `src/lib/qrScan.ts` | `BarcodeDetector` natif |
 | Agent Windows | `RHConnectAgent/` | service local, SDK fabricant injectable, simulation DEV uniquement |
 | Modèles | `public/models/face-api/` | 7 fichiers (3 manifests + 4 shards), servis localement |
 | Service worker | `public/sw.js` | cache v3 incluant les modèles face-api |
@@ -32,17 +34,19 @@
 
 ## 2. Flux complet d'un pointage
 
-1. **Identité** : l'employé connecté voir son badge résolu automatiquement depuis `badges.payload_qr`.
-   Un Admin peut scanner un QR ou coller la chaîne `RHCL:…`. `verifierBadge()` compare l'empreinte
-   SHA-256 du jeton au hash stocké ; la charge QR n'est jamais acceptée telle quelle.
-2. **Contrôle anti-triche** avant chaque validation : licence signée, horloge locale ≥ heure serveur
-   connue − 5 min, moins de 50 pointages en attente.
-3. **Enrôlement forcé** si `statut_biometrie = 'non_enrole'` : code 6 chiffres remis en main propre,
-   vérifié par hash **avant toute capture biométrique**, puis enrôlement visage ou empreinte en une
-   transaction (modèle chiffré + statut `enrole` + code consommé + journal).
-4. **Choix biométrique** : popup Empreinte / Visage (sur mobile, visage uniquement).
+1. **Identité** : l'employé connecté voit son badge résolu automatiquement depuis `badges.payload_qr`.
+   Un Admin peut scanner le QR du badge. `verifierBadge()` compare l'empreinte SHA-256 du jeton au
+   hash stocké ; la charge QR n'est jamais acceptée telle quelle. Aucune chaîne n'est saisie à la main.
+2. **Contrôle anti-triche** avant chaque validation : horloge locale ≥ heure serveur connue − 5 min,
+   moins de 50 pointages en attente.
+3. **Modalités réelles** : les modèles visage/empreinte sont lus dans `biometries`. Aucun enrôlement
+   n'est proposé depuis le pointage ; si aucune modalité n'est enregistrée, le pointage est refusé et
+   l'Admin doit enrôler l'employé depuis la liste des employés.
+4. **Choix biométrique** : popup Empreinte / Visage (sur mobile, visage uniquement). Le badge seul
+   n'est accepté que si le visage **et** l'empreinte sont enregistrés.
 5. **Vérification** : visage (descripteur 128-D comparé aux références, seuil 0.48) ou empreinte
-   (comparaison 1:1 dans l'agent). Un refus est journalisé (`biometrie_refus`).
+   (comparaison 1:1 dans l'agent). Un refus est journalisé (`biometrie_refus`). Un dernier contrôle
+   dans `enregistrerPointage()` exige la modalité réellement enregistrée avant toute écriture.
 6. **Écriture** : une transaction SQLite insère la ligne `pointages`, la ligne `sync_queue`,
    incrémente `compteur_non_sync` et écrit dans `journal`. L'identité est au format
    `matricule — prénom nom — poste`. La ligne contient `date_max_vue` et reste `en_attente`
@@ -88,8 +92,9 @@ Admin (les identifiants sont vérifiés en local, aucun envoi réseau). Ensuite 
 
 - lecture de la configuration Sheets et du type d'appareil ;
 - saisie de l'URL et du jeton de l'agent, avec test de santé ;
-- liste des employés et réinitialisation biométrique : l'ancien modèle est supprimé, l'ancien code
-  devient invalide et un nouveau code à six chiffres est affiché à remettre en main propre ;
+- liste des employés et réinitialisation biométrique : les modèles visage/empreinte sont supprimés ;
+  le ré-enrôlement se fait ensuite depuis la liste des employés, avec le bouton
+  « Enregistrer la biométrie ». Aucun code n'est généré ;
 - export Excel et synchronisation Sheets sont explicitement annoncés pour l'étape 5.
 
 ---
@@ -98,17 +103,17 @@ Admin (les identifiants sont vérifiés en local, aucun envoi réseau). Ensuite 
 
 | Scénario | Résultat |
 |---|---|
-| Admin crée un poste `Production` et une employée `Claire Martin` | OK, badge + code remis en main propre |
+| Admin crée un poste `Production` et une employée `Claire Martin` | OK, badge QR remis, aucun code d'activation |
 | Gate ⚙️ avec mauvais mot de passe | « 4 tentatives restantes », pas d'accès |
 | Gate ⚙️ avec les bons identifiants Admin | Paramètres ouverts |
 | Agent avec `Origin` inconnue | HTTP 403 |
 | Agent `/enroll` + `/verify` en simulation | 3 templates, score ≈ 0.94, vérification acceptée |
-| Employé `non_enrole`, bouton Arrivée | Enrôlement obligatoire, aucun pointage écrit |
-| Code d'activation erroné | Refus avant toute capture biométrique |
-| Enrôlement empreinte avec le bon code | `statut_biometrie = enrole`, modèle chiffré, `lecteur_id` enregistré |
+| Employé sans biométrie, bouton Arrivée | Pointage refusé, message invitant l'Admin à enrôler l'employé ; aucun pointage écrit |
+| Employé avec une seule modalité, badge seul | Badge seul refusé ; vérification de la modalité existante obligatoire |
+| Enrôlement Admin visage ou empreinte | Modèle chiffré, `lecteur_id` enregistré, badge de modalité mis à jour |
 | Les 4 boutons après vérification | 4 lignes `pointages`, 4 lignes `sync_queue`, `compteur_non_sync = 4` |
 | Identité enregistrée | `RHCL-2026-XXXXXXXXXXXX — Claire Martin — Production` |
-| Réinitialisation Admin | Nouveau code affiché ; ancien code refusé ; nouveau code accepté |
+| Réinitialisation Admin | Modèles visage/empreinte supprimés ; ré-enrôlement possible depuis la liste des employés, sans code |
 | Modèles face-api | 7 fichiers chargés, aucune erreur de tenseur |
 | Visage synthétique : référence / intrus | distance 0 acceptée ; distance 8.598 refusée et journalisée |
 | Charge des modèles face-api dans le navigateur | OK |
@@ -123,7 +128,8 @@ Admin (les identifiants sont vérifiés en local, aucun envoi réseau). Ensuite 
   être validés avec un flux vidéo, seulement la charge des modèles et la comparaison des descripteurs.
 - Aucun SDK de lecteur fabricant n'est fourni : l'agent a été validé en simulation, l'intégration
   matérielle réelle reste à faire chez le client.
-- WebAuthn (alternative mobile) n'est pas implémenté ; le mobile utilise le visage.
+- Le capteur biométrique de l'appareil (WebAuthn) n'est plus utilisé : le mobile se limite au visage
+  et l'empreinte passe exclusivement par le lecteur USB via l'agent local.
 - La synchronisation Google Sheets et l'export `.xlsx` restent à l'étape 5 : les pointages sont en
   file locale et le compteur anti-triche augmente jusqu'au seuil de 50.
 
@@ -131,6 +137,6 @@ Admin (les identifiants sont vérifiés en local, aucun envoi réseau). Ensuite 
 
 ## 8. Nettoyage
 
-Après validation : base locale vidée via le worker (`vider`), code `RHCL-TEST-005` supprimé du
-registre, `RHConnectAgent/agent-token.txt` supprimé (un nouveau jeton sera généré au premier
-lancement), agent, backend et serveur de développement arrêtés. Aucune donnée de test ne subsiste.
+Après validation : base locale vidée via le worker (`vider`), `RHConnectAgent/agent-token.txt` supprimé
+(un nouveau jeton sera généré au premier lancement), agent et serveur de développement arrêtés. Aucun
+code d'activation ni entrée de registre ne reste à nettoyer.

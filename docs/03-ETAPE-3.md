@@ -1,4 +1,6 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
+> Depuis la refonte biométrie, le code d'activation a été retiré et l'enrôlement se fait côté Admin (liste des employés). Les mentions ci-dessous sont conservées comme historique.
 
 # Étape 3 — Administration : connexion, postes, employés et badges QR
 
@@ -65,9 +67,10 @@ template supprimés, bouton « Se déconnecter » ajouté. Un employé ne voit q
   `heure_depart`) avec pour valeurs par défaut **07:30 / 12:00–14:00 / 17:30**.
   Ces horaires servent à détecter les retards (voir `src/lib/notifications.ts`) ;
 - `listerEmployes()`, `modifierEmploye()` (activation + poste), `supprimerEmploye()` (**refus si
-  l'employé possède des pointages**), `regenererCodeActivation()` ;
+  l'employé possède des pointages**) ; plus de régénération de code d'activation ;
 - `creerEmploye()` exécute une **seule transaction SQLite** : utilisateur `role='employe'`, badge,
-  journal. Adresse e-mail unique, mot de passe haché, matricule facultatif dans le schéma ;
+  journal. Adresse e-mail unique, aucun mot de passe employé, biométrie facultative à la création,
+  matricule facultatif dans le schéma ;
 - `listerPointages()` : 100 derniers pointages locaux (lecture Admin).
 
 Pages : `src/pages/Administration/Postes.tsx` (création seule, `/postes`),
@@ -79,17 +82,15 @@ bases déjà installées sans perte de données. Le cache du service worker pass
 ### Badge QR
 
 - jeton aléatoire **32 octets** (`crypto.getRandomValues`) ;
-- charge `RHCL:<code_client>:<jeton>` encodée en QR par `qrcode` (`src/lib/qr.ts`) ;
+- charge `RHCL:<jeton>` encodée en QR par `qrcode` (`src/lib/qr.ts`) ;
 - **seul `sha256(jeton)` est stocké** dans `badges.jeton_hash` ; la charge QR reste dans
   `badges.payload_qr` pour réimpression ;
-- `statut_biometrie = 'non_enrole'` à la création ;
-- code d'activation à **6 chiffres** généré, stocké uniquement haché (`sha256`) dans
-  `utilisateurs.code_activation_hash`, affiché une fois à l'Admin pour remise en main propre ;
-- la carte de remise (`BadgeCarte.tsx`) propose deux boutons : copier le code d'activation et copier
-  l'image PNG du badge (`ClipboardItem`) avec repli toast orange si le navigateur le refuse ;
-- « Voir les infos » (`BadgeInfosDialog.tsx`) permet de consulter le badge. Le code initial ne peut pas
-  être réaffiché : `regenererCodeActivation()` crée un nouveau code après confirmation et invalide
-  l'ancien (toast orange) ;
+- `statut_biometrie = 'non_enrole'` à la création ; aucun code d'activation n'est généré ;
+- la carte de remise (`BadgeCarte.tsx`) ne propose plus qu'un bouton : copier l'image PNG du badge
+  (`ClipboardItem`) avec repli toast orange si le navigateur le refuse ;
+- « Voir les infos » (`BadgeInfosDialog.tsx`) permet de consulter le badge et le statut
+  visage/empreinte. Aucun code n'est affiché ni régénéré ; l'enrôlement se fait depuis la liste des
+  employés avec « Enregistrer la biométrie » ;
 - tous les retours d'action passent par `ToastProvider` (`src/context/toast.ts`) : vert = succès,
   orange = attention, rouge = erreur, animés depuis le bord droit en haut de l'écran.
 
@@ -100,11 +101,14 @@ bases déjà installées sans perte de données. Le cache du service worker pass
   en haut à droite. Sans configuration, `GardePoste` affiche automatiquement le wizard.
 - Cliquer sur une action ouvre les trois méthodes : badge, empreinte, visage. Sans badge préalable,
   empreinte et visage répondent « aucune correspondance ».
-- Le premier passage **doit** utiliser le badge (QR scanné ou chaîne `RHCL:…`), puis saisir le code
-  à six chiffres remis en main propre et enregistrer le visage ou l'empreinte. Le code est consommé
-  une seule fois (`code_activation_hash = NULL`).
+- Le premier passage **doit** utiliser le badge QR. Aucun enrôlement n'est proposé sur l'écran de
+  pointage : si l'employé n'a aucune biométrie, un message invite l'Admin à l'enrôler depuis la liste
+  des employés.
+- L'Admin enrôle le visage et/ou l'empreinte avec « Enregistrer la biométrie » : la popup grise une
+  modalité déjà enregistrée et le bouton de ligne se grise quand les deux sont complètes.
 - Les passages suivants utilisent directement la biométrie enregistrée. Si une seule modalité est
-  présente, un toast de 5 secondes propose d'ajouter l'autre sans redemander le code.
+  présente, la vérification correspondante reste obligatoire ; le badge seul n'est accepté que si le
+  visage **et** l'empreinte sont enregistrés.
 - Le bouton « Paramètres / Administration » vérifie l'e-mail **et** le mot de passe Admin via
   `ParametresGate`, ouvre la session Admin puis atterrit sur `/dashboard`.
 - `/dashboard` (`src/lib/metriques.ts`, `src/pages/Administration/TableauBord.tsx`) calcule les
@@ -124,9 +128,8 @@ bases déjà installées sans perte de données. Le cache du service worker pass
 | Gate Admin : 1 mot de passe erroné | « 4 tentative(s) restante(s) » |
 | Gate Admin : identifiants valides | Session Admin ouverte, atterrissage sur `/dashboard` |
 | Création du poste « Accueil » | Poste actif, 0 employé, toast vert |
-| Création de Marie Dupont (email + mot de passe + poste) | Employé créé, `non_enrole`, badge présent, QR PNG 280×280 valide, code à 6 chiffres affiché, deux boutons de copie |
-| Copie du code / de l'image | Toast vert si le presse-papiers autorise, sinon toast rouge/orange ; aucun message figé |
-| « Voir les infos » puis régénération du code | Modale, confirmation, nouveau code affiché, ancien invalidé, toast orange |
+| Création de Marie Dupont (email + poste) | Employé créé, `non_enrole`, badge présent, QR PNG 280×280 valide, aucun code d'activation, bouton « Copier l'image » |
+| « Voir les infos » puis « Enregistrer la biométrie » | Modale de statut, popup visage/empreinte, boutons grisés si la modalité est déjà enregistrée |
 | `/postes/liste` : désactiver/activer/supprimer | Statut mis à jour, modale de suppression, refus toast rouge si employé rattaché |
 | Déconnexion Admin puis connexion Employé | Redirection `/pointage`, navigation limitée à « Pointage » |
 | Employé vers `/employes`, `/postes`, `/diagnostic` | Redirection systématique vers `/pointage` |
@@ -134,8 +137,8 @@ bases déjà installées sans perte de données. Le cache du service worker pass
 | 5 échecs de connexion | « Compte verrouillé pendant 15 minutes. », bouton désactivé, compteur = 5 |
 | Rechargement après nettoyage | Wizard affiché à nouveau, aucune donnée résiduelle |
 
-Après validation : base locale vidée via le worker (`vider`), code `RHCL-TEST-007` supprimé du
-registre via `npm run test:nettoyer -- --confirmer`, serveurs de test arrêtés.
+Après validation : base locale vidée via le worker (`vider`), serveurs de test arrêtés. Aucun code
+d'activation ni entrée de registre ne reste à nettoyer.
 
 `npm run build` et `npm run lint` : OK (0 erreur ; 2 avertissements `react-refresh` hérités du
 template).
@@ -146,8 +149,8 @@ template).
 
 - Le QR a été généré et vérifié comme image PNG valide ; **aucun lecteur de badge physique** n'a
   été branché dans cet environnement (lecture prévue à l'étape 4).
-- L'enrôlement biométrique (visage / empreinte USB) et le code d'activation ne sont pas encore
-  consommés : ils le seront à l'étape 4.
+- L'enrôlement biométrique (visage / empreinte USB) se fait désormais côté Admin, depuis la liste des
+  employés ; aucun code d'activation n'est utilisé.
 - Les pointages ne sont pas encore produits : la table `pointages` est vide et la colonne Admin
   « Pointages » affiche l'état vide.
 - Test avec un vrai Google Sheet client toujours en attente (aucun classeur fourni).

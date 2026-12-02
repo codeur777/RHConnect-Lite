@@ -1,5 +1,7 @@
 > ⚠️ Document historique : le code client et la licence Ed25519 ont été supprimés. Se référer à [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
 >
+> Depuis la refonte biométrie, l'enrôlement se fait **uniquement côté Admin** (liste des employés), sans code d'activation et sans capteur biométrique de l'appareil (WebAuthn). Les descriptions ci-dessous antérieures à cette refonte sont conservées comme historique ; le comportement actuel est décrit dans [00-REFONTE-SANS-CODE.md](./00-REFONTE-SANS-CODE.md).
+>
 > Le dossier `deploy/` a été supprimé (Caddy, nginx, Oracle, Windows). Pour la production, suivre [09-CLOUDFLARE.md](./09-CLOUDFLARE.md).
 
 # RHConnect Lite — Architecture & plan de travail en 5 étapes
@@ -22,7 +24,7 @@ La consigne contenait quelques tensions apparentes. Les décisions ci-dessous on
 | 3 | « Écrit directement dans un Google Sheet » | Écriture **via un backend proxy** avec compte de service : la clé JSON reste sur notre serveur, jamais dans le navigateur. Le classeur appartient au client et nous est partagé en **Éditeur**. C'est la seule option « sérieuse et réelle ». |
 | 4 | « SQLite WASM ou IndexedDB » | **SQLite WASM + OPFS SAHPool dans un Web Worker**. Vrai fichier `.db`, exportable/importable. Limite connue : **une seule PWA ouverte par poste** sur la même origine. |
 | 5 | « Export Excel à partir des données enregistrées » | Export **côté client** (ExcelJS navigateur) pour fonctionner même hors ligne. Un export serveur est ajouté en complément à l'étape 5. |
-| 6 | Biométrie « visage + empreinte USB » | Le lecteur USB impose un **agent local** (étape 4). Le mobile utilise visage ou WebAuthn. Les modèles ne quittent jamais le poste. |
+| 6 | Biométrie « visage + empreinte USB » | Le lecteur USB impose un **agent local** (étape 4). Le mobile utilise le visage. Les modèles ne quittent jamais le poste et sont enrôlés par l'Admin. |
 | 7 | Rôles | **Deux profils seulement** (décision validée) : **Admin = Superadmin**, une seule et même personne créée à l'installation. Elle crée les employés (e-mail, poste, etc.) et peut tout administrer. L'**Employé** ne fait que pointer. Aucun admin limité, ni création d'administrateurs secondaires. |
 
 ---
@@ -172,7 +174,7 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 1. `src/pages/AuthPages/SignIn.tsx` adapté : login local (email + mot de passe vérifié en PBKDF2), session en mémoire + `sessionStorage`, verrouillage après N échecs.
 2. Garde de routes React Router : `/admin` et `/employes` (Admin uniquement), `/pointage` (Admin et Employé). Il n'existe qu'un seul compte Admin.
 3. Crud **postes** (`postes`) : libellé, activation, utilisé comme `<select>` à la création d'employé.
-4. Crud **employés** : nom, prénom, matricule (unique), poste, génération automatique d'un **jeton aléatoire 32 octets** → QR encodé `RHCL:<code>:<jeton>` (`qrcode`) ; on ne stocke que `sha256(jeton)`. `statut_biometrie = 'non_enrole'`.
+4. Crud **employés** : nom, prénom, matricule (unique), poste, génération automatique d'un **jeton aléatoire 32 octets** → QR encodé `RHCL:<jeton>` (`qrcode`) ; on ne stocke que `sha256(jeton)`. `statut_biometrie = 'non_enrole'`.
 5. L'Admin crée les **postes** et les **employés** (nom, prénom, e-mail, poste ; le matricule reste facultatif dans le schéma) ; aucun mot de passe employé n'est demandé et aucun autre rôle n'est créable depuis la PWA.
 6. Écrans de lecture : `/employes/liste` (liste dédiée des employés, séparée du formulaire `/employes`), liste pointages, filtres par date/poste.
 
@@ -191,16 +193,16 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 **À faire**
 1. `FloatingActions.tsx` : 4 boutons (🟢 Arrivée, ⏸️ Pause, ▶️ Reprise, 🏁 Départ) + ⚙️.
 2. Le ⚙️ ouvre d'abord un **gate** email + mot de passe (vérifié en local pour l'Admin) avant d'afficher la configuration. C'est le seul moyen d'accéder aux paramètres.
-3. **Flux de pointage** : scan du badge QR → vérification du hash du jeton → si `statut_biometrie = 'non_enrole'`, **forcer l'enrôlement** et exiger le **code d'activation remis en main propre** (hash comparé localement) → sinon refuser le pointage et journaliser.
+3. **Flux de pointage** : scan du badge QR → vérification du hash du jeton → lecture des modalités réellement enregistrées. L'enrôlement se fait **uniquement côté Admin**, dans la liste des employés. Si aucune biométrie n'existe, le pointage est refusé et l'Admin doit enrôler l'employé ; le badge seul n'est accepté que si le visage **et** l'empreinte sont enregistrés.
 4. **Popup de choix** : Empreinte ou Visage.
 5. **Visage** (`face-api.js` + modèles locaux) : guidage en 3 poses (face caméra, tourner à gauche, tourner à droite), détection d'angle de tête via les landmarks = **détection de vivacité**. Conserver 3–5 descripteurs 128-D, chiffrés AES-GCM. **Aucune photo conservée.**
 6. **Empreinte (PC avec lecteur)** : `RHConnectAgent/` (service Windows autodémarré) utilisant le SDK fabricant ; API `http://127.0.0.1:<port>` avec contrôle strict de l'`Origin` + jeton. Enrôlement = 3 poses du même doigt → template chiffré en SQLite avec `lecteur_id`. Pointage = comparaison 1:1. Changement de lecteur → ré-enrôlement obligatoire.
-7. **Mobile** : visage ou WebAuthn (validation de l'appareil uniquement, aucune empreinte transmise).
+7. **Mobile** : visage uniquement (aucun capteur biométrique de l'appareil, aucune empreinte transmise).
 8. Chaque pointage validé est écrit dans `pointages` + `sync_queue` avec `date_max_vue` et `heure_serveur_sync`.
 
 **Fichiers** : `src/components/pointage/*`, `src/lib/{biometrie,visage,empreinte,badge}.ts`, `RHConnectAgent/` (agent Windows), `public/models/face-api/`.
 
-**✅ Critère de validation** : un employé `non_enrole` ne peut pas pointer ; après enrôlement avec le bon code, les 4 boutons créent des lignes en SQLite ; les descripteurs/templates sont chiffrés et aucun fichier photo n'existe dans l'OPFS ; le refus d'un visage inconnu est journalisé.
+**✅ Critère de validation** : un employé sans biométrie ne peut pas pointer ; après enrôlement par l'Admin, les 4 boutons créent des lignes en SQLite ; les descripteurs/templates sont chiffrés et aucun fichier photo n'existe dans l'OPFS ; le badge seul est refusé tant que le visage et l'empreinte ne sont pas tous deux enregistrés ; le refus d'un visage inconnu est journalisé.
 
 ---
 
@@ -211,7 +213,7 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 **Objectif** : rendre le système opérationnel chez le client et le verrouiller dans le temps.
 
 **Livré**
-1. `src/lib/sync.ts` : file locale → `POST /api/pointages` (proxy serveur) → Google Sheets du client. Colonnes **A:H** figées : `Horodatage | Code client | Type | Méthode | Identité | Statut | ID | Synchronisé le`. Le statut de la colonne F est **métier** (`present` / `en_pause` / `absent`), jamais `statut_sync` (visible en H). Déduplication par ID, anti-injection de formules, retry/backoff (2 s → 1 h), ping si la file est vide, `derniere_connexion_sheets` rafraîchi seulement après confirmation serveur.
+1. `src/lib/sync.ts` : file locale → `POST /api/pointages` (proxy serveur) → Google Sheets du client. Colonnes **A:H** figées : `Horodatage | Poste | Type | Méthode | Identité | Statut | ID | Synchronisé le`. Le statut de la colonne F est **métier** (`present` / `en_pause` / `absent`), jamais `statut_sync` (visible en H). Déduplication par ID, anti-injection de formules, retry/backoff (2 s → 1 h), ping si la file est vide, `derniere_connexion_sheets` rafraîchi seulement après confirmation serveur.
 2. Révalidation de la licence au lancement + toutes les heures. Le contrôle des **14 jours** est fait **avant** toute synchronisation (sinon un ping masquerait le blocage) ; écran total, y compris le ⚙️, jusqu'à réactivation signée côté plateforme.
 3. Anti-triche complet : signature Ed25519 épinglée, `date_max_vue`, `heure_serveur_sync`, compteur de non-synchronisés (50 max), refus si horloge locale en retard de plus de 5 min.
 4. Export **Excel** ExcelJS (`.xlsx`) avec repli local hors ligne + `GET /api/client/export` pour les lignes déjà synchronisées.
@@ -243,7 +245,7 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 - [x] Aucune clé de compte de service ni aucun modèle biométrique présent dans le bundle navigateur (modèles face-api servis depuis `public/`).
 - [x] Code inconnu / suspendu / expiré → blocage total vérifié.
 - [x] 14 jours sans Sheets → blocage total vérifié, réactivation signée vérifiée.
-- [x] Employé `non_enrole` → pointage refusé ; avec activation en main propre → pointage accepté.
+- [x] Employé sans biométrie → pointage refusé ; après enrôlement par l'Admin → pointage accepté ; badge seul seulement si visage et empreinte sont enregistrés.
 - [x] Visage : 3–5 descripteurs chiffrés, zéro photo, vivacité par angle de tête (caméra réelle à valider chez le client).
 - [x] Empreinte : 3 poses, template chiffré lié au `lecteur_id`, comparaison 1:1 (SDK fabricant à brancher chez le client).
 - [x] Export `.xlsx` conforme aux colonnes A:H du Sheet, sans `statut_sync` dans la colonne F.
@@ -255,9 +257,9 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 
 ## 7. Limites à accepter et à documenter pour le client
 
-1. **HTTPS obligatoire** : PWA, OPFS, caméra et WebAuthn ne fonctionnent pas en HTTP (sauf `localhost`).
+1. **HTTPS obligatoire** : PWA, OPFS et caméra ne fonctionnent pas en HTTP (sauf `localhost`).
 2. **Origine figée** : changer de domaine rend la base OPFS précédente inaccessible → export/import `.db` obligatoire.
 3. **Un seul onglet** de la PWA par poste (contrainte OPFS SAHPool).
 4. **Licence en ligne** : le registre doit rester joignable ; hors ligne, on utilise le dernier cache signé, mais pas au-delà de 14 jours.
 5. **Lecteur d'empreinte** : chaque marque a son SDK et ses templates ; prévoir un installateur par modèle et un ré-enrôlement lors d'un changement de lecteur.
-6. **Biométrie = confort, pas contrôle d'accès critique** : le QR + code d'activation en main propre reste le facteur déclenchant ; la biométrie vérifie l'identité sur le poste.
+6. **Biométrie = confort, pas contrôle d'accès critique** : le QR du badge reste le facteur déclenchant ; la biométrie vérifie l'identité sur le poste. L'enrôlement est fait par l'Admin depuis la liste des employés, sans code d'activation.

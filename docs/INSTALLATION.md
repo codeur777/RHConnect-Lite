@@ -14,7 +14,7 @@
 |---|---|
 | Node.js | ≥ 22 (API `node:sqlite` ; avertissement `ExperimentalWarning` attendu) |
 | npm | ≥ 10 |
-| Domaine HTTPS | obligatoire : PWA, OPFS SAHPool (`SharedArrayBuffer`), caméra et WebAuthn |
+| Domaine HTTPS | obligatoire : PWA, OPFS SAHPool (`SharedArrayBuffer`) et caméra |
 | Reverse proxy | Caddy ≥ 2.7 ou nginx avec certificat TLS |
 | Google | compte de service avec accès au classeur du client (voir `docs/GUIDE-SHEETS.md`) |
 | Postes Windows | Windows 10/11, Node.js embarqué ou installé, lecteur d'empreinte + SDK fabricant si utilisé |

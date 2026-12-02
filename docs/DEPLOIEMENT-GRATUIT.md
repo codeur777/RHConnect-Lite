@@ -98,12 +98,11 @@ Dans le navigateur, `crossOriginIsolated` doit valoir `true` et `typeof SharedAr
 ### 2.4 Parcours à jouer sur le poste de démonstration
 
 1. Ouvrir l’URL publique dans un **profil navigateur neuf** : `/configurer` s’affiche.
-2. Saisir un code actif dédié au poste (ex. `RHCL-2026-0003`), pas le code du poste 1. Les anciens codes `RHCL-TEST-008/009` sont expirés et `RHCL-IMPORT-001/002` ont été supprimés après les tests.
-3. Coller le lien du classeur ; dans « Nom de l’onglet (feuille) », saisir **`Sheet1`**, pas le nom du fichier.
-4. « Tester et continuer » doit répondre : *« Écriture validée ; la ligne d’essai a été supprimée. »*
-5. Créer le compte Admin, puis dans ⚙️ : créer un poste (07:30 / 12:00–14:00 / 17:30) et un employé.
-6. Remettre le QR et le code d’activation ; enrôler visage, WebAuthn ou empreinte via l’agent fabricant.
-7. Faire un pointage et vérifier `Sheet1` A:H **et** l’onglet `Synthèse`.
+2. Coller le lien du classeur ; dans « Nom de l’onglet (feuille) », saisir **`Sheet1`**, pas le nom du fichier. Aucun code client n’est demandé.
+3. « Tester et continuer » doit répondre : *« Écriture validée ; la ligne d’essai a été supprimée. »*
+4. Créer le compte Admin, puis dans ⚙️ : créer un poste (07:30 / 12:00–14:00 / 17:30) et un employé (sans mot de passe ni biométrie obligatoire).
+5. Depuis la liste des employés, cliquer « Enregistrer la biométrie » : visage et/ou empreinte via le lecteur USB. Aucun code d’activation n’est généré ni remis.
+6. Remettre le QR du badge, faire un pointage et vérifier `Sheet1` A:H **et** l’onglet `Synthèse`.
 
 ### 2.5 Limites
 
@@ -112,7 +111,7 @@ Dans le navigateur, `crossOriginIsolated` doit valoir `true` et `typeof SharedAr
 - un tunnel « nommé » avec URL fixe nécessite un domaine Cloudflare (payant) ;
 - ne jamais utiliser ce mode comme unique hébergement de production.
 
-### 2.6 Test multi-post effectué
+### 2.6 Test multi-post effectué (ancien parcours avec code)
 
 Le 30/11/2026, le parcours complet a été rejoué sur l’URL publique courante avec deux codes importés depuis Excel :
 
