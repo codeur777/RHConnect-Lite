@@ -61,7 +61,14 @@ async function appelerAgent<T>(chemin: string, corps: Record<string, unknown>): 
   return donnees;
 }
 
-/** Health-check public de l'agent (sans jeton, pour le diagnostic Admin). */
+function refusSimulation(mode: EtatAgent["mode"]): string | null {
+  if (import.meta.env.PROD && mode === "simulation") {
+    return "Agent en mode simulation : opération refusée en production. Configurez le lecteur d'empreinte réel.";
+  }
+  return null;
+}
+
+/** Health-check de l'agent (le jeton est envoyé pour les agents qui l'exigent). */
 export async function testerAgent(): Promise<EtatAgent> {
   const configuration = lireConfigurationAgent();
   try {
@@ -96,6 +103,8 @@ export async function capturerTemplatesEnrolement(): Promise<{
 }> {
   const sante = await testerAgent();
   if (!sante.ok) throw new Error(sante.message);
+  const refus = refusSimulation(sante.mode);
+  if (refus) throw new Error(refus);
   const reponse = await appelerAgent<{
     ok?: boolean;
     lecteur_id?: string;
@@ -119,6 +128,8 @@ export async function verifierEmpreinte(options: {
 }): Promise<{ ok: boolean; message: string; score: number }> {
   const sante = await testerAgent();
   if (!sante.ok) return { ok: false, message: sante.message, score: 0 };
+  const refus = refusSimulation(sante.mode);
+  if (refus) return { ok: false, message: refus, score: 0 };
   if (!options.lecteur_id_enrole || options.lecteur_id_enrole !== sante.lecteur_id) {
     return {
       ok: false,

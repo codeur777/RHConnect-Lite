@@ -165,7 +165,12 @@ export async function capturerModeleVisage(
   }
 }
 
-/** Vérification : un seul descripteur facial, visage centré, aucune image conservée. */
+/**
+ * Vérification avec vivacité : un défi de pose aléatoire (gauche ou droite)
+ * doit être exécuté avant la capture du descripteur de face. Une photo statique
+ * ne peut pas produire ce mouvement d'amplitude suffisante. Aucune image n'est
+ * conservée.
+ */
 export async function capturerDescripteurVerification(
   onEtape: (consigne: string) => void,
   video?: HTMLVideoElement | null,
@@ -173,22 +178,51 @@ export async function capturerDescripteurVerification(
   await chargerModelesVisage();
   const api = await obtenirFaceApi();
   const camera = await ouvrirCamera(video);
+
   try {
-    onEtape("Placez votre visage face à la caméra");
-    const debut = Date.now();
-    while (Date.now() - debut < 15_000) {
+    const direction =
+      crypto.getRandomValues(new Uint8Array(1))[0] % 2 === 0 ? "gauche" : "droite";
+    const signe = direction === "gauche" ? -1 : 1;
+
+    onEtape(`Vivacité : tournez doucement la tête vers la ${direction}`);
+    const debutDefi = Date.now();
+    let angleDefi: number | null = null;
+    while (Date.now() - debutDefi < 20_000) {
       const capture = await detecter(api, camera.video);
       if (
         capture &&
         capture.descripteur.length === 128 &&
         Number.isFinite(capture.angle) &&
-        Math.abs(capture.angle) <= 0.16
+        Math.sign(capture.angle) === signe &&
+        Math.abs(capture.angle) >= 0.18
+      ) {
+        angleDefi = capture.angle;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 180));
+    }
+    if (angleDefi === null) {
+      throw new Error(
+        "Vivacité non validée : tournez la tête dans la direction demandée, puis réessayez.",
+      );
+    }
+
+    onEtape("Revenez face à la caméra");
+    const debutNeutre = Date.now();
+    while (Date.now() - debutNeutre < 15_000) {
+      const capture = await detecter(api, camera.video);
+      if (
+        capture &&
+        capture.descripteur.length === 128 &&
+        Number.isFinite(capture.angle) &&
+        Math.abs(capture.angle) <= 0.1 &&
+        Math.abs(angleDefi - capture.angle) >= 0.12
       ) {
         return capture.descripteur;
       }
       await new Promise(resolve => setTimeout(resolve, 180));
     }
-    throw new Error("Visage non détecté ou mal centré. Réessayez.");
+    throw new Error("Retour de face non détecté. Réessayez.");
   } finally {
     camera.fermer();
   }

@@ -1,5 +1,6 @@
 /** Gestion locale des postes, des employés et de leurs badges QR. */
 
+import { listerEtatsBiometries } from "./biometrie";
 import { empreinteSha256, genererMatricule, octetsAleatoiresBase64url } from "./crypto";
 import { journaliser, query, run, transaction } from "./db";
 
@@ -37,6 +38,8 @@ export interface Employe {
   statut_biometrie: "non_enrole" | "enrole";
   visage_enregistre: number;
   empreinte_enregistre: number;
+  visage_lisible: number;
+  empreinte_lisible: number;
   actif: number;
   cree_le: string;
   payload_qr: string | null;
@@ -206,7 +209,7 @@ export async function supprimerPoste(id: string): Promise<void> {
 }
 
 export async function listerEmployes(): Promise<Employe[]> {
-  return query<Employe>(`
+  const lignes = await query<Employe>(`
     SELECT u.id, u.nom, u.prenom, u.matricule, u.email, u.poste_id, p.libelle AS poste_libelle,
            u.statut_biometrie, u.actif, u.cree_le, b.payload_qr,
            CASE WHEN EXISTS (
@@ -224,6 +227,12 @@ export async function listerEmployes(): Promise<Employe[]> {
      WHERE u.role = 'employe'
      ORDER BY u.nom COLLATE NOCASE, u.prenom COLLATE NOCASE
   `);
+  const etats = await listerEtatsBiometries();
+  return lignes.map(employe => ({
+    ...employe,
+    visage_lisible: etats[employe.id]?.visageLisible ? 1 : 0,
+    empreinte_lisible: etats[employe.id]?.empreinteLisible ? 1 : 0,
+  }));
 }
 
 /**
@@ -282,8 +291,12 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
         ],
       },
     ]);
-  } catch {
-    throw new Error("Un employé avec cette adresse e-mail existe déjà sur ce poste.");
+  } catch (erreur) {
+    const message = erreur instanceof Error ? erreur.message : String(erreur);
+    if (/UNIQUE constraint failed: utilisateurs\.email/i.test(message)) {
+      throw new Error("Un employé avec cette adresse e-mail existe déjà sur ce poste.");
+    }
+    throw new Error(`Création de l'employé impossible : ${message}`);
   }
 
   return { id, nom, prenom, matricule, email, payloadQr };

@@ -200,6 +200,33 @@ function migrer() {
        AND trim(u.matricule) <> '';
   `);
 
+  /* Une seule biométrie par employé et par modalité : purge des doublons
+     historiques (le modèle le plus récent est conservé) puis index unique. */
+  db.exec(`
+    DELETE FROM biometries
+     WHERE rowid NOT IN (
+       SELECT MAX(rowid) FROM biometries GROUP BY utilisateur_id, type
+     );
+  `);
+  db.exec(
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_biometries_utilisateur_type ON biometries(utilisateur_id, type)",
+  );
+
+  /* Le statut « enrôlé » exige désormais les deux modalités réelles. */
+  db.exec(`
+    UPDATE utilisateurs
+       SET statut_biometrie = CASE
+         WHEN EXISTS (
+           SELECT 1 FROM biometries bv
+            WHERE bv.utilisateur_id = utilisateurs.id AND bv.type = 'visage'
+         ) AND EXISTS (
+           SELECT 1 FROM biometries be
+            WHERE be.utilisateur_id = utilisateurs.id AND be.type = 'empreinte'
+         ) THEN 'enrole' ELSE 'non_enrole'
+       END
+     WHERE role = 'employe';
+  `);
+
   db.exec({
     sql: "INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
     bind: ["schema_version", SCHEMA_VERSION],

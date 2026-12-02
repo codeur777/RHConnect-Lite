@@ -40,6 +40,8 @@ type Etape = "methode" | "badge" | "validation" | "choix-pointage" | null;
 interface Modalites {
   visage: boolean;
   empreinte: boolean;
+  visageLisible: boolean;
+  empreinteLisible: boolean;
 }
 
 interface PointageEnAttente {
@@ -47,7 +49,12 @@ interface PointageEnAttente {
   employe: EmployeBadge;
 }
 
-const MODALITES_VIDES: Modalites = { visage: false, empreinte: false };
+const MODALITES_VIDES: Modalites = {
+  visage: false,
+  empreinte: false,
+  visageLisible: false,
+  empreinteLisible: false,
+};
 
 const TYPES_POINTAGE: Array<{ type: TypePointage; libelle: string; couleur: string }> = [
   { type: "arrivee", libelle: "Arrivée", couleur: "bg-emerald-600 hover:bg-emerald-700" },
@@ -62,6 +69,19 @@ function texteErreur(erreur: unknown): string {
 
 function libelleMethode(methode: Methode): string {
   return methode === "visage" ? "le visage" : "l'empreinte";
+}
+
+function modaliteDisponible(etat: Modalites, methode: Methode): boolean {
+  return methode === "visage"
+    ? etat.visage && etat.visageLisible
+    : etat.empreinte && etat.empreinteLisible;
+}
+
+/** Libellé d'état pour l'affichage : absent, enregistré ou illisible. */
+function etatModalite(etat: Modalites, methode: Methode): string {
+  const present = methode === "visage" ? etat.visage : etat.empreinte;
+  if (!present) return "non";
+  return modaliteDisponible(etat, methode) ? "oui" : "illisible";
 }
 
 /** `kiosque` = écran d'entrée du service, accessible sans session ouverte. */
@@ -94,12 +114,13 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const reinitialiser = useCallback(() => {
     setEtape(null);
     setTypeEnAttente(null);
+    setEmploye(null);
+    setModalites(MODALITES_VIDES);
   }, []);
 
   /** Fin d'une session de pointage : les données de la personne quittent l'écran. */
   const annulerPointage = useCallback(() => {
     reinitialiser();
-    setEmploye(null);
   }, [reinitialiser]);
 
   const actualiserModalites = useCallback(async (utilisateurId: string): Promise<Modalites> => {
@@ -114,11 +135,47 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
    */
   const signalerManque = useCallback(
     (etat: Modalites, cible: EmployeBadge) => {
-      const manquant: Methode | null = !etat.visage ? "visage" : !etat.empreinte ? "empreinte" : null;
-      if (!manquant) return;
-      toast.attention(
-        `Biométrie incomplète pour ${cible.prenom} ${cible.nom} : ${libelleMethode(manquant)} n'est pas enregistré. L'administrateur peut compléter l'enrôlement depuis la liste des employés.`,
-      );
+      const manquants: Methode[] = [];
+      const illisibles: Methode[] = [];
+      if (!etat.visage) manquants.push("visage");
+      else if (!etat.visageLisible) illisibles.push("visage");
+      if (!etat.empreinte) manquants.push("empreinte");
+      else if (!etat.empreinteLisible) illisibles.push("empreinte");
+
+      const disponible = modaliteDisponible(etat, "visage") || modaliteDisponible(etat, "empreinte");
+
+      if (!disponible) {
+        const details = [
+          ...manquants.map(methode => `${libelleMethode(methode)} n'est pas enregistré`),
+          ...illisibles.map(
+            methode =>
+              `${libelleMethode(methode)} est illisible (clé locale perdue ou donnée corrompue)`,
+          ),
+        ].join(" ; ");
+        toast.erreur(
+          `Biométrie indisponible pour ${cible.prenom} ${cible.nom} : ${details}. L'administrateur doit ${
+            illisibles.length ? "réinitialiser puis " : ""
+          }enrôler l'employé depuis la liste des employés.`,
+        );
+        return;
+      }
+
+      if (illisibles.length) {
+        toast.attention(
+          `Biométrie partiellement illisible pour ${cible.prenom} ${cible.nom} : ${illisibles
+            .map(libelleMethode)
+            .join(" et ")}. Le pointage reste possible avec l'autre modalité.`,
+        );
+        return;
+      }
+
+      if (manquants.length) {
+        const liste =
+          manquants.length === 2 ? "le visage et l'empreinte" : libelleMethode(manquants[0]);
+        toast.attention(
+          `Biométrie incomplète pour ${cible.prenom} ${cible.nom} : ${liste} n'est pas enregistré. L'administrateur peut compléter l'enrôlement depuis la liste des employés.`,
+        );
+      }
     },
     [toast],
   );
@@ -164,15 +221,14 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     const etat = await actualiserModalites(cible.id);
     setEmploye(cible);
     informer(`Badge reconnu : ${cible.prenom} ${cible.nom}.`, "succes");
-    const complet = etat.visage && etat.empreinte;
-    const auMoinsUne = etat.visage || etat.empreinte;
+    const complet =
+      modaliteDisponible(etat, "visage") && modaliteDisponible(etat, "empreinte");
+    const auMoinsUne =
+      modaliteDisponible(etat, "visage") || modaliteDisponible(etat, "empreinte");
 
     if (!auMoinsUne) {
-      setEtape(null);
-      informer(
-        `Aucune biométrie enregistrée pour ${cible.prenom} ${cible.nom}. L'administrateur doit l'enrôler depuis la liste des employés.`,
-        "erreur",
-      );
+      annulerPointage();
+      signalerManque(etat, cible);
       return true;
     }
 
@@ -252,17 +308,20 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       if (!antiTriche.ok) throw new Error(antiTriche.message);
       setTypeEnAttente(type);
       const etat = await actualiserModalites(employe.id);
-      if (etat.visage && etat.empreinte) {
-        /* Badge seul autorisé : visage ET empreinte sont enregistrés. */
+      if (
+        modaliteDisponible(etat, "visage") &&
+        modaliteDisponible(etat, "empreinte")
+      ) {
+        /* Badge seul autorisé : visage ET empreinte sont utilisables. */
         await finaliserPointage({ type, employe }, "badge");
-      } else if (etat.visage || etat.empreinte) {
+      } else if (
+        modaliteDisponible(etat, "visage") ||
+        modaliteDisponible(etat, "empreinte")
+      ) {
         setEtape("validation");
       } else {
-        informer(
-          `Aucune biométrie enregistrée pour ${employe.prenom}. L'administrateur doit l'enrôler depuis la liste des employés.`,
-          "erreur",
-        );
-        setEtape(null);
+        signalerManque(etat, employe);
+        annulerPointage();
       }
     } catch (erreur) {
       informer(texteErreur(erreur), "erreur");
@@ -489,7 +548,8 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
             <p className="text-gray-500 dark:text-gray-400">
               {employe.poste_libelle || "Sans poste"} · biométrie :{" "}
               {employe.statut_biometrie === "enrole" ? "enrôlée" : "non enrôlée"} · visage :{" "}
-              {modalites.visage ? "oui" : "non"} · empreinte : {modalites.empreinte ? "oui" : "non"}
+              {etatModalite(modalites, "visage")} · empreinte :{" "}
+              {etatModalite(modalites, "empreinte")}
             </p>
           </div>
         )}
@@ -597,11 +657,12 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
             </h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
               {[
-                modalites.visage ? "visage" : null,
-                modalites.empreinte ? "empreinte" : null,
+                modaliteDisponible(modalites, "visage") ? "visage" : null,
+                modaliteDisponible(modalites, "empreinte") ? "empreinte" : null,
               ]
                 .filter(Boolean)
-                .join(" et ")} enregistré(s). Choisissez le type de pointage à valider.
+                .join(" et ")}{" "}
+              disponible(s). Choisissez le type de pointage à valider.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
               {TYPES_POINTAGE.map(({ type, libelle, couleur }) => (

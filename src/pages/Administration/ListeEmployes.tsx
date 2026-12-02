@@ -127,20 +127,38 @@ export default function ListeEmployes() {
                     <span
                       className={`rounded px-2 py-0.5 ${
                         employe.visage_enregistre
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          ? employe.visage_lisible
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                            : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
                           : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
                       }`}
+                      title={
+                        employe.visage_enregistre && !employe.visage_lisible
+                          ? "Modèle illisible : réinitialisez la biométrie puis ré-enrôlez"
+                          : undefined
+                      }
                     >
-                      Visage
+                      {employe.visage_enregistre && !employe.visage_lisible
+                        ? "Visage illisible"
+                        : "Visage"}
                     </span>
                     <span
                       className={`rounded px-2 py-0.5 ${
                         employe.empreinte_enregistre
-                          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                          ? employe.empreinte_lisible
+                            ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                            : "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-200"
                           : "bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400"
                       }`}
+                      title={
+                        employe.empreinte_enregistre && !employe.empreinte_lisible
+                          ? "Modèle illisible : réinitialisez la biométrie puis ré-enrôlez"
+                          : undefined
+                      }
                     >
-                      Empreinte
+                      {employe.empreinte_enregistre && !employe.empreinte_lisible
+                        ? "Empreinte illisible"
+                        : "Empreinte"}
                     </span>
                   </div>
                 </td>
@@ -173,14 +191,25 @@ export default function ListeEmployes() {
                       onClick={() => setEmployeAEnrolerId(employe.id)}
                       disabled={
                         !employe.actif ||
-                        Boolean(employe.visage_enregistre && employe.empreinte_enregistre)
+                        Boolean(
+                          employe.visage_enregistre &&
+                            employe.empreinte_enregistre &&
+                            employe.visage_lisible &&
+                            employe.empreinte_lisible,
+                        )
                       }
                       title={
                         !employe.actif
                           ? "Employé désactivé"
-                          : employe.visage_enregistre && employe.empreinte_enregistre
-                            ? "Biométrie déjà complète"
-                            : "Enregistrer le visage et/ou l'empreinte"
+                          : employe.visage_enregistre &&
+                              employe.empreinte_enregistre &&
+                              employe.visage_lisible &&
+                              employe.empreinte_lisible
+                            ? "Biométrie complète et lisible"
+                            : (employe.visage_enregistre && !employe.visage_lisible) ||
+                                (employe.empreinte_enregistre && !employe.empreinte_lisible)
+                              ? "Modèle illisible : ouvrez pour réinitialiser puis ré-enrôler"
+                              : "Enregistrer le visage et/ou l'empreinte"
                       }
                       className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline disabled:cursor-not-allowed disabled:text-gray-400 disabled:no-underline dark:text-brand-400 dark:disabled:text-gray-600"
                     >

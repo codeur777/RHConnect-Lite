@@ -85,11 +85,35 @@ export default function BadgeInfosDialog({ employe, onFermer }: Props) {
             <div><dt className="font-medium">Poste</dt><dd>{employe.poste_libelle || "Sans poste"}</dd></div>
             <div>
               <dt className="font-medium">Visage</dt>
-              <dd>{employe.visage_enregistre ? "enregistré" : "non enregistré"}</dd>
+              <dd
+                className={
+                  employe.visage_enregistre && !employe.visage_lisible
+                    ? "font-medium text-red-600 dark:text-red-400"
+                    : undefined
+                }
+              >
+                {employe.visage_enregistre
+                  ? employe.visage_lisible
+                    ? "enregistré"
+                    : "illisible (réinitialisation requise)"
+                  : "non enregistré"}
+              </dd>
             </div>
             <div>
               <dt className="font-medium">Empreinte</dt>
-              <dd>{employe.empreinte_enregistre ? "enregistrée" : "non enregistrée"}</dd>
+              <dd
+                className={
+                  employe.empreinte_enregistre && !employe.empreinte_lisible
+                    ? "font-medium text-red-600 dark:text-red-400"
+                    : undefined
+                }
+              >
+                {employe.empreinte_enregistre
+                  ? employe.empreinte_lisible
+                    ? "enregistrée"
+                    : "illisible (réinitialisation requise)"
+                  : "non enregistrée"}
+              </dd>
             </div>
             <div><dt className="font-medium">Badge</dt><dd>{employe.badge_present ? "présent" : "absent"}</dd></div>
             <div>

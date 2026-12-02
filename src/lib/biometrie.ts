@@ -1,5 +1,6 @@
 /** Modèles biométriques locaux, chiffrés AES-GCM, et enrôlement par l'Admin. */
 
+import { chargerUtilisateur, lireIdSession } from "./auth";
 import { chiffrerModele, dechiffrerModele } from "./cleBiometrie";
 import { journaliser, query, transaction } from "./db";
 import { testerAgent, identifierEmpreinte as identifierEmpreinteSurAgent } from "./empreinte";
@@ -28,12 +29,43 @@ export interface BiometrieStockee {
   modele: ModeleBiometrie;
 }
 
+export interface EtatModalitesBiometrie {
+  visage: boolean;
+  empreinte: boolean;
+  visageLisible: boolean;
+  empreinteLisible: boolean;
+}
+
 function validerModele(modele: ModeleBiometrie): void {
-  if (modele.type === "visage" && (modele.descripteurs.length < 3 || modele.descripteurs.length > 5)) {
-    throw new Error("Trois à cinq descripteurs faciaux sont requis.");
+  if (modele.type === "visage") {
+    if (modele.descripteurs.length < 3 || modele.descripteurs.length > 5) {
+      throw new Error("Trois à cinq descripteurs faciaux sont requis.");
+    }
+    if (modele.angles.length !== modele.descripteurs.length) {
+      throw new Error("Chaque descripteur facial doit avoir un angle associé.");
+    }
+    for (const descripteur of modele.descripteurs) {
+      if (
+        descripteur.length !== 128 ||
+        !descripteur.every(valeur => Number.isFinite(valeur))
+      ) {
+        throw new Error("Descripteur facial invalide : 128 valeurs finies attendues.");
+      }
+    }
+    if (!modele.angles.every(angle => Number.isFinite(angle))) {
+      throw new Error("Angles faciaux invalides.");
+    }
   }
-  if (modele.type === "empreinte" && modele.templates.length !== 3) {
-    throw new Error("Trois poses du même doigt sont requises pour le lecteur.");
+  if (modele.type === "empreinte") {
+    if (
+      modele.templates.length !== 3 ||
+      !modele.templates.every(template => typeof template === "string" && template.trim().length > 0)
+    ) {
+      throw new Error("Trois poses du même doigt sont requises pour le lecteur.");
+    }
+    if (!modele.lecteurId.trim()) {
+      throw new Error("Identifiant du lecteur d'empreinte manquant.");
+    }
   }
 }
 
@@ -47,19 +79,28 @@ function distanceEuclidienne(a: number[], b: number[]): number {
   return Math.sqrt(somme);
 }
 
+async function exigerAdmin(): Promise<void> {
+  const id = lireIdSession();
+  const utilisateur = id ? await chargerUtilisateur(id) : null;
+  if (!utilisateur || utilisateur.role !== "admin") {
+    throw new Error("Action réservée à l'administrateur.");
+  }
+}
+
 /**
  * Enrôlement Admin : ajoute une modalité (visage ou empreinte) sans code
- * d'activation. La transaction chiffre le modèle, marque l'employé comme
- * enrôlé et journalise l'opération. L'employé peut être créé sans biométrie et
- * être enrôlé plus tard depuis la liste des employés.
+ * d'activation. La transaction chiffre le modèle, met à jour le statut et
+ * journalise l'opération. L'employé peut être créé sans biométrie et être
+ * enrôlé plus tard depuis la liste des employés.
  */
 export async function enregistrerBiometrie(options: {
   utilisateurId: string;
   modele: ModeleBiometrie;
 }): Promise<void> {
+  await exigerAdmin();
   const { utilisateurId, modele } = options;
-  const utilisateurs = await query<{ statut_biometrie: string; role: string }>(
-    "SELECT statut_biometrie, role FROM utilisateurs WHERE id = ? AND actif = 1",
+  const utilisateurs = await query<{ role: string }>(
+    "SELECT role FROM utilisateurs WHERE id = ? AND actif = 1",
     [utilisateurId],
   );
   if (!utilisateurs.length || utilisateurs[0].role !== "employe") {
@@ -80,10 +121,19 @@ export async function enregistrerBiometrie(options: {
 
   validerModele(modele);
 
+  const modalites = await query<{ type: "visage" | "empreinte" }>(
+    "SELECT DISTINCT type FROM biometries WHERE utilisateur_id = ?",
+    [utilisateurId],
+  );
+  const auraVisage =
+    modalites.some(ligne => ligne.type === "visage") || modele.type === "visage";
+  const auraEmpreinte =
+    modalites.some(ligne => ligne.type === "empreinte") || modele.type === "empreinte";
+  const complet = auraVisage && auraEmpreinte;
+
   const { chiffre, iv } = await chiffrerModele(modele);
   const maintenant = new Date().toISOString();
-  const premiereModalite = utilisateurs[0].statut_biometrie !== "enrole";
-  const action = premiereModalite ? "biometrie_enrolee" : "biometrie_modale_ajoutee";
+  const action = complet ? "biometrie_enrolee" : "biometrie_modale_ajoutee";
 
   await transaction([
     {
@@ -101,8 +151,8 @@ export async function enregistrerBiometrie(options: {
       ],
     },
     {
-      sql: "UPDATE utilisateurs SET statut_biometrie = 'enrole' WHERE id = ?",
-      bind: [utilisateurId],
+      sql: "UPDATE utilisateurs SET statut_biometrie = ? WHERE id = ?",
+      bind: [complet ? "enrole" : "non_enrole", utilisateurId],
     },
     {
       sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, ?, ?, ?, ?)",
@@ -110,25 +160,97 @@ export async function enregistrerBiometrie(options: {
         globalThis.crypto.randomUUID(),
         action,
         utilisateurId,
-        `${modele.type} · chiffré AES-GCM · aucune donnée en clair`,
+        `${modele.type} · chiffré AES-GCM · ${
+          complet ? "biométrie complète" : "en attente de l'autre modalité"
+        } · aucune donnée en clair`,
         maintenant,
       ],
     },
   ]);
 }
 
-/** Modalités biométriques disponibles pour un employé. */
+async function etatsDepuisLignes(
+  lignes: Array<{
+    utilisateur_id: string;
+    type: "visage" | "empreinte";
+    modele_chiffre: string;
+    iv: string;
+  }>,
+): Promise<Record<string, EtatModalitesBiometrie>> {
+  const etats: Record<string, EtatModalitesBiometrie> = {};
+  for (const ligne of lignes) {
+    const etat = (etats[ligne.utilisateur_id] ??= {
+      visage: false,
+      empreinte: false,
+      visageLisible: false,
+      empreinteLisible: false,
+    });
+
+    if (ligne.type === "visage") {
+      etat.visage = true;
+      if (!etat.visageLisible) {
+        try {
+          await dechiffrerModele(ligne.modele_chiffre, ligne.iv);
+          etat.visageLisible = true;
+        } catch {
+          /* Modèle illisible : l'Admin devra réinitialiser puis ré-enrôler. */
+        }
+      }
+    } else if (ligne.type === "empreinte") {
+      etat.empreinte = true;
+      if (!etat.empreinteLisible) {
+        try {
+          await dechiffrerModele(ligne.modele_chiffre, ligne.iv);
+          etat.empreinteLisible = true;
+        } catch {
+          /* Modèle illisible : l'Admin devra réinitialiser puis ré-enrôler. */
+        }
+      }
+    }
+  }
+  return etats;
+}
+
+/** Modalités biométriques disponibles pour un employé, avec leur lisibilité. */
 export async function listerModalitesBiometrie(
   utilisateurId: string,
-): Promise<{ visage: boolean; empreinte: boolean }> {
-  const lignes = await query<{ type: "visage" | "empreinte" }>(
-    "SELECT DISTINCT type FROM biometries WHERE utilisateur_id = ?",
+): Promise<EtatModalitesBiometrie> {
+  const lignes = await query<{
+    utilisateur_id: string;
+    type: "visage" | "empreinte";
+    modele_chiffre: string;
+    iv: string;
+  }>(
+    `SELECT utilisateur_id, type, modele_chiffre, iv
+       FROM biometries
+      WHERE utilisateur_id = ?
+      ORDER BY cree_le DESC`,
     [utilisateurId],
   );
-  return {
-    visage: lignes.some(ligne => ligne.type === "visage"),
-    empreinte: lignes.some(ligne => ligne.type === "empreinte"),
-  };
+  const etats = await etatsDepuisLignes(lignes);
+  return (
+    etats[utilisateurId] ?? {
+      visage: false,
+      empreinte: false,
+      visageLisible: false,
+      empreinteLisible: false,
+    }
+  );
+}
+
+/** État de toutes les biométries, pour l'affichage Admin en une seule passe. */
+export async function listerEtatsBiometries(): Promise<Record<string, EtatModalitesBiometrie>> {
+  const lignes = await query<{
+    utilisateur_id: string;
+    type: "visage" | "empreinte";
+    modele_chiffre: string;
+    iv: string;
+  }>(
+    `SELECT utilisateur_id, type, modele_chiffre, iv
+       FROM biometries
+      ORDER BY cree_le DESC`,
+  );
+  return etatsDepuisLignes(lignes);
 }
 
 export async function chargerBiometrie(
@@ -198,7 +320,13 @@ export async function identifierVisage(descripteur: number[]): Promise<{
   let meilleurId: string | undefined;
   let meilleureDistance = Number.POSITIVE_INFINITY;
   for (const ligne of lignes) {
-    const modele = await dechiffrerModele<ModeleBiometrie>(ligne.modele_chiffre, ligne.iv);
+    let modele: ModeleBiometrie;
+    try {
+      modele = await dechiffrerModele<ModeleBiometrie>(ligne.modele_chiffre, ligne.iv);
+    } catch {
+      /* Un modèle illisible ne doit pas bloquer l'identification des autres. */
+      continue;
+    }
     if (modele.type !== "visage") continue;
     for (const reference of modele.descripteurs) {
       const distance = distanceEuclidienne(reference, descripteur);
@@ -240,7 +368,13 @@ async function lireEmpreintes(
   const candidats: Array<{ utilisateurId: string; templates: string[] }> = [];
   for (const ligne of lignes) {
     if (!lecture(ligne)) continue;
-    const modele = await dechiffrerModele<ModeleBiometrie>(ligne.modele_chiffre, ligne.iv);
+    let modele: ModeleBiometrie;
+    try {
+      modele = await dechiffrerModele<ModeleBiometrie>(ligne.modele_chiffre, ligne.iv);
+    } catch {
+      /* Un modèle illisible ne doit pas bloquer l'identification des autres. */
+      continue;
+    }
     if (modele.type === "empreinte" && modele.templates.length) {
       candidats.push({ utilisateurId: ligne.utilisateur_id, templates: modele.templates });
     }
@@ -257,6 +391,14 @@ export async function identifierEmpreinteAgent(): Promise<{
 }> {
   const sante = await testerAgent();
   if (!sante.ok) return { ok: false, message: sante.message, tentative: false };
+  if (import.meta.env.PROD && sante.mode === "simulation") {
+    return {
+      ok: false,
+      message:
+        "Agent en mode simulation : l'identification par empreinte est refusée en production.",
+      tentative: false,
+    };
+  }
   const candidats = await lireEmpreintes(ligne => ligne.lecteur_id === sante.lecteur_id);
   if (!candidats.length) {
     return { ok: false, message: "Aucune empreinte enregistrée sur ce lecteur.", tentative: false };
@@ -268,12 +410,13 @@ export async function identifierEmpreinteAgent(): Promise<{
 
 /** Réinitialisation Admin : supprime tous les modèles et repasse l'employé à non enrôlé. */
 export async function reinitialiserBiometrie(utilisateurId: string): Promise<void> {
+  await exigerAdmin();
   const utilisateurs = await query<{ role: string }>(
-    "SELECT role FROM utilisateurs WHERE id = ? AND actif = 1",
+    "SELECT role FROM utilisateurs WHERE id = ?",
     [utilisateurId],
   );
   if (!utilisateurs.length || utilisateurs[0].role !== "employe") {
-    throw new Error("Employé introuvable ou désactivé.");
+    throw new Error("Employé introuvable.");
   }
   await transaction([
     { sql: "DELETE FROM biometries WHERE utilisateur_id = ?", bind: [utilisateurId] },

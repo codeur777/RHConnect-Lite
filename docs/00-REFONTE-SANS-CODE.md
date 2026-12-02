@@ -27,13 +27,37 @@ l'administration, avec le bouton « Enregistrer la biométrie » de chaque ligne
 
 - la popup propose « Enregistrer le visage » et « Enregistrer l'empreinte » ;
 - une modalité déjà enregistrée est grisée et ne peut pas être remplacée ici ;
-- le bouton de ligne est grisé lorsque le visage **et** l'empreinte sont complets ;
+- le bouton de ligne est grisé lorsque le visage **et** l'empreinte sont complets
+  et lisibles ;
 - l'employé peut être créé sans biométrie, puis enrôlé plus tard ;
 - aucune biométrie n'est ajoutée depuis l'écran de pointage.
 
 Le visage utilise trois poses (descripteurs chiffrés, aucune photo conservée) ;
 l'empreinte utilise le lecteur USB via l'agent local `RHConnectAgent`. Aucun
 capteur biométrique de l'appareil (WebAuthn) n'est utilisé.
+
+## Vivacité et chiffrement biométrique
+
+- Au pointage, la reconnaissance faciale impose un **défi de pose aléatoire** :
+  tourner la tête du côté demandé (gauche ou droite), puis revenir de face. Une
+  photo statique ne peut pas réussir ce contrôle. Limite : une vidéo préparée ou
+  un masque 3D ne sont pas détectés ; seul un SDK de vivacité certifié (payant)
+  irait plus loin.
+- Les modèles sont chiffrés en AES-GCM avec une clé non extractible conservée
+  dans IndexedDB. Aucune image ni photo n'est stockée.
+- La clé **n'est pas incluse dans l'export `presence-local.db`**. Restaurer la
+  base sur un autre navigateur, changer d'origine (URL de preview Cloudflare,
+  changement de domaine) ou effacer les données du site rend les modèles
+  illisibles.
+- L'application ne recrée jamais silencieusement une clé absente : les modèles
+  concernés sont signalés « illisibles » (rouge) dans la liste, les paramètres
+  et le pointage. L'Admin doit les réinitialiser puis ré-enrôler l'employé. Un
+  modèle illisible n'empêche pas d'identifier les autres employés.
+- Le badge seul n'est accepté que si le visage **et** l'empreinte sont à la fois
+  présents et déchiffrables.
+- L'URL et le jeton de l'agent d'empreinte sont stockés dans le `localStorage`
+  du navigateur (`rhcl_agent_url`, `rhcl_agent_token`), jamais dans Git. En
+  production, un agent en mode `simulation` est refusé.
 
 ## Pointage par badge seul
 
@@ -145,9 +169,11 @@ Ils sont lus dans la table SQLite locale `meta` (plus de table `licence`) :
 - `derniere_connexion_sheets` : information de diagnostic.
 
 La migration v6 du worker transfère ces valeurs depuis l'ancienne table
-`licence` avant de supprimer celle-ci. Le registre serveur supprime les tables
-`clients`, `pointages_recus` et `evenements` après avoir conservé le classeur
-déjà validé et les lignes synchronisées dans les nouvelles tables code-free.
+`licence` avant de supprimer celle-ci. Elle dédoublonne aussi `biometries` et
+ajoute l'index unique `(utilisateur_id, type)` : une seule biométrie par
+employé et par modalité. Le registre serveur supprime les tables `clients`,
+`pointages_recus` et `evenements` après avoir conservé le classeur déjà validé
+et les lignes synchronisées dans les nouvelles tables code-free.
 
 ## Hébergement
 

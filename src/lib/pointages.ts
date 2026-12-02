@@ -1,7 +1,8 @@
 /** Écriture atomique des pointages vérifiés dans la base locale. */
 
+import { dechiffrerModele } from "./cleBiometrie";
 import { query, transaction, type EtapeTransaction } from "./db";
-import { etapeIncrementerFile, verifierAntiTriche } from "./etatPoste";
+import { verifierAntiTriche } from "./etatPoste";
 
 export type TypePointage = "arrivee" | "pause" | "reprise" | "depart";
 export type MethodePointage = "visage" | "empreinte" | "badge";
@@ -89,16 +90,34 @@ export async function enregistrerPointage(options: {
     return { ok: false, message: "Employé introuvable ou inactif." };
   }
   /* Contrôle d'intégrité à l'écriture : chaque méthode exige la modalité
-     réellement enregistrée dans la base. Le badge seul n'est accepté que si
-     LES DEUX modalités existent, même en cas d'appel direct hors interface. */
-  const modalites = await query<{ type: string }>(
-    "SELECT DISTINCT type FROM biometries WHERE utilisateur_id = ?",
+     réellement enregistrée ET déchiffrable dans la base. Le badge seul n'est
+     accepté que si LES DEUX modalités sont utilisables, même en cas d'appel
+     direct hors interface. */
+  const modalites = await query<{ type: string; modele_chiffre: string; iv: string }>(
+    "SELECT type, modele_chiffre, iv FROM biometries WHERE utilisateur_id = ?",
     [utilisateurId],
   );
-  const visage = modalites.some(ligne => ligne.type === "visage");
-  const empreinte = modalites.some(ligne => ligne.type === "empreinte");
+  const presentes = new Set(modalites.map(ligne => ligne.type));
+  let visage = false;
+  let empreinte = false;
+  for (const ligne of modalites) {
+    try {
+      await dechiffrerModele(ligne.modele_chiffre, ligne.iv);
+    } catch {
+      /* Modèle illisible : la modalité n'est pas utilisable. */
+      continue;
+    }
+    if (ligne.type === "visage") visage = true;
+    if (ligne.type === "empreinte") empreinte = true;
+  }
+
+  const messageIllisible =
+    "La biométrie enregistrée est illisible (clé locale perdue ou donnée corrompue) : réinitialisez la biométrie puis ré-enrôlez l'employé.";
 
   if (!visage && !empreinte) {
+    if (presentes.size) {
+      return { ok: false, message: messageIllisible };
+    }
     return {
       ok: false,
       message:
@@ -112,10 +131,20 @@ export async function enregistrerPointage(options: {
     };
   }
   if (methode === "visage" && !visage) {
-    return { ok: false, message: "Aucun visage enregistré pour cet employé." };
+    return {
+      ok: false,
+      message: presentes.has("visage")
+        ? messageIllisible
+        : "Aucun visage enregistré pour cet employé.",
+    };
   }
   if (methode === "empreinte" && !empreinte) {
-    return { ok: false, message: "Aucune empreinte enregistrée pour cet employé." };
+    return {
+      ok: false,
+      message: presentes.has("empreinte")
+        ? messageIllisible
+        : "Aucune empreinte enregistrée pour cet employé.",
+    };
   }
 
   const matricule = employe.matricule?.trim();
@@ -149,25 +178,54 @@ export async function enregistrerPointage(options: {
 
   const etapes: EtapeTransaction[] = [
     {
+      /* Insertion conditionnelle : même en cas d'appel concurrent, un seul
+         pointage du même type peut être créé pour la journée. */
       sql: `INSERT INTO pointages
               (id, utilisateur_id, type, detected_at, methode, identite,
                date_max_vue, statut_sync, cree_le)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'en_attente', ?)`,
-      bind: [id, utilisateurId, type, maintenant, methode, identite, antiTriche.date_max_vue, maintenant],
+            SELECT ?, ?, ?, ?, ?, ?, ?, 'en_attente', ?
+             WHERE NOT EXISTS (
+               SELECT 1 FROM pointages
+                WHERE utilisateur_id = ? AND type = ?
+                  AND date(detected_at, 'localtime') = date(?, 'localtime')
+             )`,
+      bind: [
+        id,
+        utilisateurId,
+        type,
+        maintenant,
+        methode,
+        identite,
+        antiTriche.date_max_vue,
+        maintenant,
+        utilisateurId,
+        type,
+        maintenant,
+      ],
     },
     {
-      sql: "INSERT INTO sync_queue (pointage_id, tentatives, dernier_erreur) VALUES (?, 0, '')",
+      sql: `INSERT INTO sync_queue (pointage_id, tentatives, dernier_erreur)
+            SELECT ?, 0, ''
+             WHERE EXISTS (SELECT 1 FROM pointages WHERE id = ?)`,
+      bind: [id, id],
+    },
+    {
+      sql: `INSERT INTO meta (cle, valeur)
+            SELECT 'compteur_non_sync', '1'
+             WHERE EXISTS (SELECT 1 FROM pointages WHERE id = ?)
+            ON CONFLICT(cle) DO UPDATE SET valeur = CAST(CAST(meta.valeur AS INTEGER) + 1 AS TEXT)`,
       bind: [id],
     },
-    etapeIncrementerFile(),
     {
       sql: `INSERT INTO journal (id, action, cible, detail, date)
-            VALUES (?, 'pointage_enregistre', ?, ?, ?)`,
+            SELECT ?, 'pointage_enregistre', ?, ?, ?
+             WHERE EXISTS (SELECT 1 FROM pointages WHERE id = ?)`,
       bind: [
         globalThis.crypto.randomUUID(),
         utilisateurId,
         `${LIBELLES_POINTAGE[type]} · ${methode} · ${identite}`,
         maintenant,
+        id,
       ],
     },
   ];
@@ -176,6 +234,16 @@ export async function enregistrerPointage(options: {
     await transaction(etapes);
   } catch (erreur) {
     return { ok: false, message: `Écriture locale impossible : ${String(erreur)}` };
+  }
+
+  /* La transaction a pu être concurrente : si l'insertion conditionnelle n'a
+     rien créé, c'est qu'un autre appel a enregistré ce pointage entre-temps. */
+  const creation = await query<{ id: string }>("SELECT id FROM pointages WHERE id = ?", [id]);
+  if (!creation.length) {
+    return {
+      ok: false,
+      message: `Vous avez déjà enregistré votre ${LIBELLES_POINTAGE[type].toLowerCase()} aujourd'hui.`,
+    };
   }
 
   return {

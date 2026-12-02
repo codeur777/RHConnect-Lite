@@ -2,10 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useToast } from "../../context/toast";
 import { CloseLineIcon, FingerprintIcon, UserCircleIcon } from "../../icons";
-import { enregistrerBiometrie, type ModeleBiometrie } from "../../lib/biometrie";
+import {
+  enregistrerBiometrie,
+  reinitialiserBiometrie,
+  type ModeleBiometrie,
+} from "../../lib/biometrie";
 import { capturerTemplatesEnrolement, testerAgent } from "../../lib/empreinte";
 import type { Employe } from "../../lib/employes";
 import { capturerModeleVisage } from "../../lib/visage";
+
+const SELECTEUR_FOCUS =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 interface Props {
   employe: Employe | null;
@@ -25,31 +32,80 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
   const toast = useToast();
   const [visage, setVisage] = useState(false);
   const [empreinte, setEmpreinte] = useState(false);
+  const [visageIllisible, setVisageIllisible] = useState(false);
+  const [empreinteIllisible, setEmpreinteIllisible] = useState(false);
   const [occupe, setOccupe] = useState(false);
+  const [confirmerReinit, setConfirmerReinit] = useState(false);
   const [consigne, setConsigne] = useState("");
   const [apercuCamera, setApercuCamera] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const occupeRef = useRef(false);
+
+  useEffect(() => {
+    occupeRef.current = occupe;
+  }, [occupe]);
 
   useEffect(() => {
     if (!employe) return;
     setVisage(Boolean(employe.visage_enregistre));
     setEmpreinte(Boolean(employe.empreinte_enregistre));
+    setVisageIllisible(
+      employe.visage_enregistre !== 0 && !employe.visage_lisible,
+    );
+    setEmpreinteIllisible(
+      employe.empreinte_enregistre !== 0 && !employe.empreinte_lisible,
+    );
+    setConfirmerReinit(false);
     setConsigne("");
     setApercuCamera(false);
   }, [employe]);
 
+  /* Piège de focus : l'arrière-plan reste inerte tant que la popup est ouverte.
+     Le focus revient à l'élément déclencheur à la fermeture. */
   useEffect(() => {
     if (!employe) return;
+    const precedent = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const cadre = dialogRef.current;
+
     const gererTouche = (evenement: KeyboardEvent) => {
-      if (evenement.key === "Escape" && !occupe) onFermer();
+      if (evenement.key === "Escape") {
+        if (!occupeRef.current) {
+          evenement.preventDefault();
+          onFermer();
+        }
+        return;
+      }
+      if (evenement.key !== "Tab" || !cadre) return;
+      const focusables = Array.from(
+        cadre.querySelectorAll<HTMLElement>(SELECTEUR_FOCUS),
+      ).filter(element => element.offsetParent !== null);
+      if (!focusables.length) return;
+      const premier = focusables[0];
+      const dernier = focusables[focusables.length - 1];
+      if (evenement.shiftKey && document.activeElement === premier) {
+        evenement.preventDefault();
+        dernier.focus();
+      } else if (!evenement.shiftKey && document.activeElement === dernier) {
+        evenement.preventDefault();
+        premier.focus();
+      }
     };
+
     document.addEventListener("keydown", gererTouche);
-    return () => document.removeEventListener("keydown", gererTouche);
-  }, [employe, occupe, onFermer]);
+    const premierChamp = cadre?.querySelector<HTMLElement>(SELECTEUR_FOCUS);
+    premierChamp?.focus();
+
+    return () => {
+      document.removeEventListener("keydown", gererTouche);
+      precedent?.focus();
+    };
+  }, [employe, onFermer]);
 
   if (!employe) return null;
 
   const complet = visage && empreinte;
+  const illisible = visageIllisible || empreinteIllisible;
 
   async function enroller(methode: Methode) {
     if (!employe || occupe) return;
@@ -101,6 +157,29 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
     }
   }
 
+  async function reinitialiser() {
+    if (!employe || occupe) return;
+    setOccupe(true);
+    setConsigne("Suppression des modèles illisibles…");
+    try {
+      await reinitialiserBiometrie(employe.id);
+      setVisage(false);
+      setEmpreinte(false);
+      setVisageIllisible(false);
+      setEmpreinteIllisible(false);
+      setConfirmerReinit(false);
+      toast.succes(
+        "Biométrie réinitialisée. Ré-enrôlez le visage et/ou l'empreinte de cet employé.",
+      );
+      await onEnrole();
+    } catch (erreur) {
+      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } finally {
+      setOccupe(false);
+      setConsigne("");
+    }
+  }
+
   return createPortal(
     <div
       className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-black/60 p-4 py-10"
@@ -109,6 +188,7 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
       }}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="enrolement-biometrie-titre"
@@ -137,8 +217,47 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
         <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
           Choisissez la modalité à enregistrer. Une modalité déjà enregistrée est grisée ; elle ne peut
           pas être remplacée ici. Le badge seul n'est autorisé que lorsque le visage ET l'empreinte sont
-          présents.
+          présents et lisibles.
         </p>
+
+        {illisible && (
+          <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
+            <p>
+              Un modèle est présent mais <strong>illisible</strong> : clé locale perdue, donnée
+              corrompue ou base restaurée sur un autre poste. Il doit être supprimé avant un nouvel
+              enrôlement.
+            </p>
+            {confirmerReinit ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={reinitialiser}
+                  disabled={occupe}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-40"
+                >
+                  Confirmer la réinitialisation
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmerReinit(false)}
+                  disabled={occupe}
+                  className="rounded-lg border border-red-300 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-100 disabled:opacity-40 dark:border-red-800 dark:text-red-200 dark:hover:bg-red-900"
+                >
+                  Annuler
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmerReinit(true)}
+                disabled={occupe}
+                className="mt-3 rounded-lg border border-red-300 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-40 dark:border-red-800 dark:text-red-200 dark:hover:bg-red-900"
+              >
+                Réinitialiser la biométrie
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           <button
@@ -148,7 +267,11 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-indigo-600"
           >
             <UserCircleIcon className="size-5" aria-hidden="true" />
-            {visage ? "Visage déjà enregistré" : "Enregistrer le visage"}
+            {visage
+              ? visageIllisible
+                ? "Visage illisible — réinitialisez"
+                : "Visage déjà enregistré"
+              : "Enregistrer le visage"}
           </button>
           <button
             type="button"
@@ -157,11 +280,15 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700 dark:disabled:hover:bg-gray-800"
           >
             <FingerprintIcon className="size-5" aria-hidden="true" />
-            {empreinte ? "Empreinte déjà enregistrée" : "Enregistrer l'empreinte"}
+            {empreinte
+              ? empreinteIllisible
+                ? "Empreinte illisible — réinitialisez"
+                : "Empreinte déjà enregistrée"
+              : "Enregistrer l'empreinte"}
           </button>
         </div>
 
-        {complet && (
+        {complet && !illisible && (
           <p className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
             Biométrie complète : le badge seul peut désormais valider les pointages de cet employé.
           </p>

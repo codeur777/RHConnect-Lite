@@ -4,7 +4,7 @@ import ConfirmDialog from "../../components/common/ConfirmDialog";
 import ParametresGate from "../../components/pointage/ParametresGate";
 import { useToast } from "../../context/toast";
 import { ChevronLeftIcon, DownloadIcon } from "../../icons";
-import { reinitialiserBiometrie } from "../../lib/biometrie";
+import { reinitialiserBiometrie, listerEtatsBiometries } from "../../lib/biometrie";
 import { exporterBase, importerBase, query } from "../../lib/db";
 import {
   enregistrerConfigurationAgent,
@@ -24,6 +24,8 @@ interface EmployeLigne {
   statut_biometrie: string;
   visage_enregistre: number;
   empreinte_enregistre: number;
+  visage_lisible: number;
+  empreinte_lisible: number;
   poste_libelle: string | null;
 }
 
@@ -66,7 +68,7 @@ export default function Parametres() {
   }
 
   async function actualiser() {
-    const [configs, lignes, synchronisation, journalLocal] = await Promise.all([
+    const [configs, lignes, etatsBiometrie, synchronisation, journalLocal] = await Promise.all([
       query<ConfigurationLigne>(
         "SELECT spreadsheet_id, sheet_name, type_appareil FROM configuration LIMIT 1",
       ),
@@ -86,11 +88,18 @@ export default function Parametres() {
           WHERE u.role = 'employe'
           ORDER BY u.nom, u.prenom`,
       ),
+      listerEtatsBiometries(),
       etatSynchronisation(),
       query<JournalLigne>("SELECT id, action, cible, detail, date FROM journal ORDER BY date DESC LIMIT 20"),
     ]);
     setConfiguration(configs[0] ?? null);
-    setEmployes(lignes);
+    setEmployes(
+      lignes.map(employe => ({
+        ...employe,
+        visage_lisible: etatsBiometrie[employe.id]?.visageLisible ? 1 : 0,
+        empreinte_lisible: etatsBiometrie[employe.id]?.empreinteLisible ? 1 : 0,
+      })),
+    );
     setEtatSync(synchronisation);
     setJournal(journalLocal);
   }
@@ -322,8 +331,15 @@ export default function Parametres() {
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
             <h2 className="font-semibold text-gray-900 dark:text-white">Réinitialisation biométrique</h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Supprime les modèles biométriques locaux de l'employé. Le ré-enrôlement se fait ensuite
-              depuis la liste des employés, avec le bouton « Enregistrer la biométrie ».
+              Supprime les modèles biométriques locaux de l'employé, y compris inactif. Le
+              ré-enrôlement se fait ensuite depuis la liste des employés, avec le bouton
+              « Enregistrer la biométrie ».
+            </p>
+            <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              La clé de chiffrement biométrique reste dans ce navigateur (IndexedDB) et n'est pas
+              incluse dans <code>presence-local.db</code>. Après restauration sur un autre poste ou
+              effacement des données du site, les modèles apparaissent « illisibles » : réinitialisez
+              puis ré-enrôlez l'employé.
             </p>
             <ul className="mt-4 divide-y divide-gray-200 dark:divide-gray-700">
               {employes.map(employe => (
@@ -334,8 +350,35 @@ export default function Parametres() {
                     </p>
                     <p className="text-gray-500 dark:text-gray-400">
                       {employe.matricule || "sans matricule"} · {employe.poste_libelle || "sans poste"} ·{" "}
-                      visage {employe.visage_enregistre ? "enregistré" : "absent"} · empreinte{" "}
-                      {employe.empreinte_enregistre ? "enregistrée" : "absente"}
+                      <span
+                        className={
+                          employe.visage_enregistre && !employe.visage_lisible
+                            ? "font-medium text-red-600 dark:text-red-400"
+                            : undefined
+                        }
+                      >
+                        visage{" "}
+                        {employe.visage_enregistre
+                          ? employe.visage_lisible
+                            ? "enregistré"
+                            : "illisible"
+                          : "absent"}
+                      </span>{" "}
+                      ·{" "}
+                      <span
+                        className={
+                          employe.empreinte_enregistre && !employe.empreinte_lisible
+                            ? "font-medium text-red-600 dark:text-red-400"
+                            : undefined
+                        }
+                      >
+                        empreinte{" "}
+                        {employe.empreinte_enregistre
+                          ? employe.empreinte_lisible
+                            ? "enregistrée"
+                            : "illisible"
+                          : "absente"}
+                      </span>
                     </p>
                   </div>
                   <button
