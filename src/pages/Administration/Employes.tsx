@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import BadgeCarte from "../../components/common/BadgeCarte";
-import { ListIcon, PlusIcon } from "../../icons";
+import EnrolementBiometrieDialog from "../../components/common/EnrolementBiometrieDialog";
+import { FingerprintIcon, ListIcon, PlusIcon } from "../../icons";
 import { useSession } from "../../context/SessionContext";
 import { useToast } from "../../context/toast";
 import {
   creerEmploye,
   listerEmployes,
   listerPostes,
+  type Employe,
   type Poste,
   type ResultatCreationEmploye,
 } from "../../lib/employes";
@@ -22,15 +24,19 @@ export default function Employes() {
   const { utilisateur } = useSession();
   const toast = useToast();
   const [postes, setPostes] = useState<Poste[]>([]);
+  const [employes, setEmployes] = useState<Employe[]>([]);
   const [nombreEmployes, setNombreEmployes] = useState(0);
   const [form, setForm] = useState({ ...FORM_VIDE });
   const [creation, setCreation] = useState<Creation | null>(null);
+  const [employeAEnroler, setEmployeAEnroler] = useState<Employe | null>(null);
   const [occupe, setOccupe] = useState(false);
 
   const recharger = useCallback(async () => {
     const [listePostes, listeEmployes] = await Promise.all([listerPostes(), listerEmployes()]);
     setPostes(listePostes);
+    setEmployes(listeEmployes);
     setNombreEmployes(listeEmployes.length);
+    return listeEmployes;
   }, []);
 
   useEffect(() => {
@@ -51,9 +57,10 @@ export default function Employes() {
       });
       setCreation({ ...resultat, qr: await genererQr(resultat.payloadQr) });
       setForm({ ...FORM_VIDE });
-      await recharger();
+      const liste = await recharger();
+      setEmployeAEnroler(liste.find(employe => employe.id === resultat.id) ?? null);
       toast.succes(
-        `Employé ${resultat.prenom} ${resultat.nom} créé. Remettez le QR en main propre ; l'enrôlement biométrique se fait depuis la liste des employés.`,
+        `Employé ${resultat.prenom} ${resultat.nom} créé. Remettez le QR en main propre ; vous pouvez enregistrer sa biométrie ci-dessous.`,
       );
     } catch (erreur) {
       toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
@@ -91,13 +98,23 @@ export default function Employes() {
             payloadQr={creation.payloadQr}
           />
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Statut biométrie initial : <strong>non_enrole</strong>. L'enrôlement (visage et/ou empreinte)
-            se fait depuis la{" "}
+            Statut biométrie initial : <strong>non_enrole</strong>. Enregistrez le visage et/ou
+            l'empreinte avec le bouton ci-dessous, ou plus tard depuis la{" "}
             <Link to="/employes/liste" className="text-brand-600 hover:underline dark:text-brand-400">
               liste des employés
             </Link>
             . Le badge reste affiché ici jusqu'à la création d'un nouvel employé.
           </p>
+          <button
+            type="button"
+            onClick={() =>
+              setEmployeAEnroler(employes.find(employe => employe.id === creation.id) ?? null)
+            }
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            <FingerprintIcon className="size-4" aria-hidden="true" />
+            Enregistrer la biométrie
+          </button>
         </div>
       )}
 
@@ -152,6 +169,14 @@ export default function Employes() {
           </button>
         </form>
       </section>
+
+      <EnrolementBiometrieDialog
+        employe={employeAEnroler}
+        onFermer={() => setEmployeAEnroler(null)}
+        onEnrole={async () => {
+          await recharger();
+        }}
+      />
     </div>
   );
 }

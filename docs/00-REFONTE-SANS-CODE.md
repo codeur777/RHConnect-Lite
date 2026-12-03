@@ -48,8 +48,9 @@ un mot de passe et peut ouvrir une session.
 
 ## Enrôlement biométrique (Admin)
 
-L'enrôlement se fait **uniquement depuis la liste des employés** de
-l'administration, avec le bouton « Enregistrer la biométrie » de chaque ligne :
+L'enrôlement se fait depuis la liste des employés de l'administration, avec le
+bouton « Enregistrer la biométrie » de chaque ligne, et directement sur la page
+de création d'un employé juste après sa création :
 
 - la popup propose « Enregistrer le visage » et « Enregistrer l'empreinte » ;
 - une modalité déjà enregistrée est grisée et ne peut pas être remplacée ici ;
@@ -64,11 +65,11 @@ capteur biométrique de l'appareil (WebAuthn) n'est utilisé.
 
 ## Vivacité et chiffrement biométrique
 
-- Au pointage, la reconnaissance faciale impose un **défi de pose aléatoire** :
-  tourner la tête du côté demandé (gauche ou droite), puis revenir de face. Une
-  photo statique ne peut pas réussir ce contrôle. Limite : une vidéo préparée ou
-  un masque 3D ne sont pas détectés ; seul un SDK de vivacité certifié (payant)
-  irait plus loin.
+- Au pointage, la reconnaissance faciale demande simplement de **placer son
+  visage face à la caméra** ; aucun défi de pose gauche/droite n'est imposé.
+  La vivacité reste vérifiée à l'enrôlement par les trois poses enregistrées.
+  Limite : une vidéo préparée ou un masque 3D ne sont pas détectés au pointage ;
+  seul un SDK de vivacité certifié (payant) irait plus loin.
 - Les modèles sont chiffrés en AES-GCM avec une clé non extractible conservée
   dans IndexedDB. Aucune image ni photo n'est stockée.
 - La clé **n'est pas incluse dans l'export `presence-local.db`**. Restaurer la
