@@ -25,7 +25,6 @@ import {
   enregistrerPointage,
   LIBELLES_POINTAGE,
   type MethodePointage,
-  type PointageCree,
   type TypePointage,
 } from "../../lib/pointages";
 import { scannerBadgeQr, scanQrDisponible } from "../../lib/qrScan";
@@ -77,13 +76,6 @@ function modaliteDisponible(etat: Modalites, methode: Methode): boolean {
     : etat.empreinte && etat.empreinteLisible;
 }
 
-/** Libellé d'état pour l'affichage : absent, enregistré ou illisible. */
-function etatModalite(etat: Modalites, methode: Methode): string {
-  const present = methode === "visage" ? etat.visage : etat.empreinte;
-  if (!present) return "non";
-  return modaliteDisponible(etat, methode) ? "oui" : "illisible";
-}
-
 /** `kiosque` = écran d'entrée du service, accessible sans session ouverte. */
 export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const { utilisateur, deconnecter } = useSession();
@@ -96,7 +88,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const [etape, setEtape] = useState<Etape>(null);
   const [typeEnAttente, setTypeEnAttente] = useState<TypePointage | null>(null);
   const [scanActif, setScanActif] = useState(false);
-  const [dernierPointage, setDernierPointage] = useState<PointageCree | null>(null);
   const [apercuCamera, setApercuCamera] = useState<"qr" | "visage" | null>(null);
   const controleurScan = useRef<AbortController | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -407,7 +398,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       methode,
     });
     if (!resultat.ok || !resultat.pointage) throw new Error(resultat.message);
-    setDernierPointage(resultat.pointage);
     reinitialiser();
     /* Le bandeau doit afficher le nouveau pointage sans attendre son minuteur. */
     rafraichirFile().catch(() => undefined);
@@ -503,75 +493,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       </header>
 
       <FloatingActions onPointage={preparerPointage} occupe={occupe || !!etape} />
-
-      <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
-        <h2 className="font-semibold text-gray-900 dark:text-white">Identification par badge</h2>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Présentez le QR du badge devant la caméra. Le jeton est vérifié par empreinte SHA-256, jamais
-          par simple lecture du QR. Aucune saisie de code n'est demandée.
-        </p>
-        <div className="mt-4 flex flex-wrap gap-3">
-          <button
-            type="button"
-            onClick={lancerScan}
-            disabled={scanActif || occupe}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-          >
-            {scanActif ? (
-              "Scan en cours…"
-            ) : (
-              <>
-                <CameraIcon className="size-4" aria-hidden="true" />
-                Scanner le QR
-              </>
-            )}
-          </button>
-          {scanActif && (
-            <button
-              type="button"
-              onClick={() => controleurScan.current?.abort()}
-              className="rounded-lg border border-red-300 px-4 py-2 text-sm text-red-600 dark:border-red-700"
-            >
-              Annuler
-            </button>
-          )}
-        </div>
-
-        {employe && (
-          <div className="mt-4 rounded-xl border border-gray-200 p-4 text-sm dark:border-gray-700">
-            <p className="font-semibold text-gray-900 dark:text-white">
-              {employe.prenom} {employe.nom}
-            </p>
-            <p className="font-mono text-xs text-indigo-600 dark:text-indigo-400">
-              Matricule : {employe.matricule || "—"}
-            </p>
-            <p className="text-gray-500 dark:text-gray-400">
-              {employe.poste_libelle || "Sans poste"} · biométrie :{" "}
-              {employe.statut_biometrie === "enrole" ? "enrôlée" : "non enrôlée"} · visage :{" "}
-              {etatModalite(modalites, "visage")} · empreinte :{" "}
-              {etatModalite(modalites, "empreinte")}
-            </p>
-          </div>
-        )}
-
-        {dernierPointage && (
-          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-            Dernier pointage : {LIBELLES_POINTAGE[dernierPointage.type]} · {dernierPointage.methode} ·{" "}
-            {new Date(dernierPointage.detected_at).toLocaleString("fr-FR")}
-          </p>
-        )}
-      </section>
-
-      <section className="rounded-2xl bg-white p-6 text-sm text-gray-600 shadow-sm dark:bg-gray-900 dark:text-gray-300">
-        <h2 className="font-semibold text-gray-900 dark:text-white">Règles du poste</h2>
-        <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>L'enrôlement biométrique est réalisé par l'administrateur depuis la liste des employés ; il peut être fait après la création du compte.</li>
-          <li>Le badge seul valide le pointage uniquement si le visage ET l'empreinte sont enregistrés ; sinon une vérification biométrique reste obligatoire.</li>
-          <li>Les méthodes non enregistrées retournent « aucune correspondance » après comparaison réelle.</li>
-          <li>Le visage utilise trois poses et des descripteurs chiffrés : aucune photo n'est conservée.</li>
-          <li>L'empreinte reste sur le poste via l'agent local et le lecteur USB ; un lecteur indisponible est signalé.</li>
-        </ul>
-      </section>
 
       {etape === "methode" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
