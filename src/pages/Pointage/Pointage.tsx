@@ -494,6 +494,25 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
 
       <FloatingActions onPointage={preparerPointage} occupe={occupe || !!etape} />
 
+      <section className="rounded-2xl bg-white px-6 py-10 text-center shadow-sm dark:bg-gray-900 sm:px-10 sm:py-12">
+        <img
+          src="/images/logo/logo.svg"
+          alt="RHConnect Lite"
+          className="mx-auto h-12 w-auto dark:hidden"
+        />
+        <img
+          src="/images/logo/logo-dark.svg"
+          alt="RHConnect Lite"
+          className="mx-auto hidden h-12 w-auto dark:block"
+        />
+        <h2 className="mt-6 text-xl font-bold text-gray-900 dark:text-white sm:text-2xl">
+          Bienvenue à RH Connect Lite
+        </h2>
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400 sm:text-base">
+          Sélectionnez une option et faites votre pointage.
+        </p>
+      </section>
+
       {etape === "methode" && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
           <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-900">

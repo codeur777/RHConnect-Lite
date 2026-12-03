@@ -113,8 +113,16 @@ async function detecter(api: FaceApi, video: HTMLVideoElement): Promise<Capture 
 
 const POSES_ENROLEMENT = [
   { consigne: "Regardez droit vers la caméra", min: -0.09, max: 0.09 },
-  { consigne: "Tournez doucement la tête vers la gauche", min: -0.32, max: -0.11 },
-  { consigne: "Tournez doucement la tête vers la droite", min: 0.11, max: 0.32 },
+  {
+    consigne: "Tournez votre visage pour montrer la partie gauche de votre visage",
+    min: -0.32,
+    max: -0.11,
+  },
+  {
+    consigne: "Tournez votre visage pour montrer la partie droite de votre visage",
+    min: 0.11,
+    max: 0.32,
+  },
 ] as const;
 
 /**
@@ -184,7 +192,9 @@ export async function capturerDescripteurVerification(
       crypto.getRandomValues(new Uint8Array(1))[0] % 2 === 0 ? "gauche" : "droite";
     const signe = direction === "gauche" ? -1 : 1;
 
-    onEtape(`Vivacité : tournez doucement la tête vers la ${direction}`);
+    onEtape(
+      `Vivacité : tournez votre visage pour montrer la partie ${direction} de votre visage`,
+    );
     const debutDefi = Date.now();
     let angleDefi: number | null = null;
     while (Date.now() - debutDefi < 20_000) {
@@ -203,7 +213,7 @@ export async function capturerDescripteurVerification(
     }
     if (angleDefi === null) {
       throw new Error(
-        "Vivacité non validée : tournez la tête dans la direction demandée, puis réessayez.",
+        "Vivacité non validée : montrez clairement la partie gauche ou droite demandée, puis réessayez.",
       );
     }
 
