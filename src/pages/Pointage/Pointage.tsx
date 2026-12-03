@@ -496,14 +496,9 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
 
       <section className="rounded-2xl bg-white px-6 py-10 text-center shadow-sm dark:bg-gray-900 sm:px-10 sm:py-12">
         <img
-          src="/images/logo/logo.svg"
+          src="/images/logo/logo-icon.svg"
           alt="RHConnect Lite"
-          className="mx-auto h-12 w-auto dark:hidden"
-        />
-        <img
-          src="/images/logo/logo-dark.svg"
-          alt="RHConnect Lite"
-          className="mx-auto hidden h-12 w-auto dark:block"
+          className="mx-auto size-16"
         />
         <h2 className="mt-6 text-xl font-bold text-gray-900 dark:text-white sm:text-2xl">
           Bienvenue à RH Connect Lite
