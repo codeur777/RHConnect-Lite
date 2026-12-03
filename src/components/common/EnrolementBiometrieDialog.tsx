@@ -36,6 +36,7 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
   const [empreinteIllisible, setEmpreinteIllisible] = useState(false);
   const [occupe, setOccupe] = useState(false);
   const [confirmerReinit, setConfirmerReinit] = useState(false);
+  const [remplacement, setRemplacement] = useState<Methode | null>(null);
   const [consigne, setConsigne] = useState("");
   const [apercuCamera, setApercuCamera] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -57,6 +58,7 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
       employe.empreinte_enregistre !== 0 && !employe.empreinte_lisible,
     );
     setConfirmerReinit(false);
+    setRemplacement(null);
     setConsigne("");
     setApercuCamera(false);
   }, [employe]);
@@ -107,9 +109,8 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
   const complet = visage && empreinte;
   const illisible = visageIllisible || empreinteIllisible;
 
-  async function enroller(methode: Methode) {
+  async function enroller(methode: Methode, remplacer = false) {
     if (!employe || occupe) return;
-    if ((methode === "visage" && visage) || (methode === "empreinte" && empreinte)) return;
 
     setOccupe(true);
     setConsigne("Préparation de la biométrie…");
@@ -132,21 +133,28 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
       }
 
       setConsigne("Chiffrement et enregistrement du modèle…");
-      await enregistrerBiometrie({ utilisateurId: employe.id, modele });
+      await enregistrerBiometrie({ utilisateurId: employe.id, modele, remplacer });
 
       const visageApres = visage || methode === "visage";
       const empreinteApres = empreinte || methode === "empreinte";
       setVisage(visageApres);
       setEmpreinte(empreinteApres);
+      setVisageIllisible(methode === "visage" ? false : visageIllisible);
+      setEmpreinteIllisible(methode === "empreinte" ? false : empreinteIllisible);
+      setRemplacement(null);
 
       const libelle = methode === "visage" ? "Visage" : "Empreinte";
-      toast.succes(
-        visageApres && empreinteApres
-          ? `${libelle} enregistré. Biométrie complète : le badge seul pourra valider les pointages.`
-          : `${libelle} enregistré. Il reste ${
-              visageApres ? "l'empreinte" : "le visage"
-            } à enregistrer.`,
-      );
+      if (remplacer) {
+        toast.succes(`${libelle} remplacé. Le nouveau modèle chiffré est actif.`);
+      } else {
+        toast.succes(
+          visageApres && empreinteApres
+            ? `${libelle} enregistré. Biométrie complète : le badge seul pourra valider les pointages.`
+            : `${libelle} enregistré. Il reste ${
+                visageApres ? "l'empreinte" : "le visage"
+              } à enregistrer.`,
+        );
+      }
       await onEnrole();
     } catch (erreur) {
       toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
@@ -155,6 +163,13 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
       setApercuCamera(false);
       setConsigne("");
     }
+  }
+
+  function demanderEnrolement(methode: Methode) {
+    if (occupe) return;
+    const dejaEnregistre = methode === "visage" ? visage : empreinte;
+    if (dejaEnregistre) setRemplacement(methode);
+    else void enroller(methode);
   }
 
   async function reinitialiser() {
@@ -215,8 +230,8 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
         </div>
 
         <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-          Choisissez la modalité à enregistrer. Une modalité déjà enregistrée est grisée ; elle ne peut
-          pas être remplacée ici. Le badge seul n'est autorisé que lorsque le visage ET l'empreinte sont
+          Choisissez la modalité à enregistrer. Une modalité déjà enregistrée peut être remplacée
+          après confirmation. Le badge seul n'est autorisé que lorsque le visage ET l'empreinte sont
           présents et lisibles.
         </p>
 
@@ -224,8 +239,8 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
           <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
             <p>
               Un modèle est présent mais <strong>illisible</strong> : clé locale perdue, donnée
-              corrompue ou base restaurée sur un autre poste. Il doit être supprimé avant un nouvel
-              enrôlement.
+              corrompue ou base restaurée sur un autre poste. Vous pouvez le remplacer ci-dessous ou
+              réinitialiser toute la biométrie.
             </p>
             {confirmerReinit ? (
               <div className="mt-3 flex flex-wrap gap-2">
@@ -259,31 +274,58 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
           </div>
         )}
 
+        {remplacement && (
+          <div className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-100">
+            <p>
+              Un modèle {remplacement === "visage" ? "facial" : "d'empreinte"} est déjà enregistré.
+              Le remplacer supprimera définitivement l'ancien modèle chiffré de cet employé.
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void enroller(remplacement, true)}
+                disabled={occupe}
+                className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-40"
+              >
+                Remplacer le modèle
+              </button>
+              <button
+                type="button"
+                onClick={() => setRemplacement(null)}
+                disabled={occupe}
+                className="rounded-lg border border-amber-300 px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800 dark:text-amber-100 dark:hover:bg-amber-900"
+              >
+                Annuler
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           <button
             type="button"
-            disabled={visage || occupe}
-            onClick={() => enroller("visage")}
+            disabled={occupe}
+            onClick={() => demanderEnrolement("visage")}
             className="inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-indigo-600"
           >
             <UserCircleIcon className="size-5" aria-hidden="true" />
             {visage
               ? visageIllisible
-                ? "Visage illisible — réinitialisez"
-                : "Visage déjà enregistré"
+                ? "Visage illisible — remplacer"
+                : "Remplacer le visage"
               : "Enregistrer le visage"}
           </button>
           <button
             type="button"
-            disabled={empreinte || occupe}
-            onClick={() => enroller("empreinte")}
+            disabled={occupe}
+            onClick={() => demanderEnrolement("empreinte")}
             className="inline-flex items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-white dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700 dark:disabled:hover:bg-gray-800"
           >
             <FingerprintIcon className="size-5" aria-hidden="true" />
             {empreinte
               ? empreinteIllisible
-                ? "Empreinte illisible — réinitialisez"
-                : "Empreinte déjà enregistrée"
+                ? "Empreinte illisible — remplacer"
+                : "Remplacer l'empreinte"
               : "Enregistrer l'empreinte"}
           </button>
         </div>

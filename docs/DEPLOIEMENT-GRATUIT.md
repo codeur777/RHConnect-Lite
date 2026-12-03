@@ -101,7 +101,7 @@ Dans le navigateur, `crossOriginIsolated` doit valoir `true` et `typeof SharedAr
 2. Coller le lien du classeur ; dans « Nom de l’onglet (feuille) », saisir **`Sheet1`**, pas le nom du fichier. Aucun code client n’est demandé.
 3. « Tester et continuer » doit répondre : *« Écriture validée ; la ligne d’essai a été supprimée. »*
 4. Créer le compte Admin, puis dans ⚙️ : créer un poste (07:30 / 12:00–14:00 / 17:30) et un employé (sans mot de passe ni biométrie obligatoire).
-5. Depuis la liste des employés, cliquer « Enregistrer la biométrie » : visage et/ou empreinte via le lecteur USB. Aucun code d’activation n’est généré ni remis.
+5. Depuis la liste des employés, cliquer « Gérer la biométrie » : visage et/ou empreinte via le lecteur USB. Un modèle existant peut être remplacé après confirmation. Aucun code d’activation n’est généré ni remis.
 6. Remettre le QR du badge, faire un pointage et vérifier `Sheet1` A:H **et** l’onglet `Synthèse`.
 
 ### 2.5 Limites

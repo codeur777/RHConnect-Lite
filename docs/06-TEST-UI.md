@@ -7,8 +7,8 @@
 
 1. tous les retours d'action sont des **toasts** animés en haut à droite (vert/orange/rouge), plus aucun message figé dans la page ;
 2. le badge remis à l'employé ne contient plus de code d'activation : seul le QR est affiché, copiable en image ;
-3. `/employes/liste` propose « Voir les infos » (badge + statut visage/empreinte) et « Enregistrer la biométrie » (popup visage/empreinte, boutons grisés si la modalité est déjà enregistrée) ;
-4. `/postes` ne crée que des postes ; `/postes/liste` les liste et permet Modifier/Désactiver/Activer/Supprimer ;
+3. `/employes/liste` propose « Modifier » (identité, e-mail, poste, actif), « Voir les infos » (badge + statut visage/empreinte) et « Gérer la biométrie » (popup visage/empreinte, remplacement après confirmation) ;
+4. `/postes` ne crée que des postes ; `/postes/liste` les liste et permet de modifier le libellé et les horaires, puis Désactiver/Activer/Supprimer ;
 5. tous les stickers/émojis sont remplacés par des icônes SVG, le nom et le logo affichés sont `RHConnect Lite` ;
 6. `/parametres` est une vraie page Admin, et les suppressions/réinitialisations passent par `ConfirmDialog`, jamais par `window.confirm`/`alert`.
 
@@ -120,11 +120,9 @@ Sur une page connectée (`/employes`, `/postes`, `/pointage`) :
 
 - En-tête desktop : icône `logo-icon.svg` + texte **« RHConnect Lite »**. **Aucun** champ « Search or type command... », **aucun** badge `⌘ K`.
 - En-tête mobile (largeur < 1024 px) : logo clair/sombre avec `alt="RHConnect Lite"`, dimensions 140×26.
-- Sidebar : logo `alt="RHConnect Lite"` et des entrées distinctes :
-  - `Ajouter un employé` → `/employes` (icône utilisateur) ;
-  - `Liste des employés` → `/employes/liste` (icône liste) ;
-  - `Créer un poste` → `/postes` (icône boîte) ;
-  - `Liste des postes` → `/postes/liste` (icône liste) ;
+- Sidebar : logo `alt="RHConnect Lite"` et des entrées fusionnées :
+  - `Employés` → `/employes` (icône utilisateur), reste surlignée sur `/employes/liste` ;
+  - `Postes` → `/postes` (icône boîte), reste surlignée sur `/postes/liste` ;
   - `Paramètres` → `/parametres` (icône engrenage, Admin uniquement).
 - Aucune occurrence de `TailAdmin` dans l'en-tête ni la sidebar.
 - Cliquer « Se déconnecter » : une **modale** « Se déconnecter ? » s'ouvre (`role="dialog"`). « Annuler » garde la session ; confirmer redirige vers `/connexion`. Aucune fenêtre native du navigateur.
@@ -164,7 +162,7 @@ Sur **`/employes`** :
   url: location.pathname,
   formulaires: document.querySelectorAll("form").length, // 1
   tableaux: document.querySelectorAll("table").length,    // 0
-  actifs: [...document.querySelectorAll(".menu-item-active")].map(a => a.textContent.trim()), // ["Ajouter un employé"]
+  actifs: [...document.querySelectorAll(".menu-item-active")].map(a => a.textContent.trim()), // ["Employés"]
 })
 ```
 
@@ -177,7 +175,7 @@ Cliquer « Voir la liste des employés » → **`/employes/liste`** :
   url: location.pathname,
   formulaires: document.querySelectorAll("form").length, // 0
   tableaux: document.querySelectorAll("table").length,    // 1
-  actifs: [...document.querySelectorAll(".menu-item-active")].map(a => a.textContent.trim()), // ["Liste des employés"]
+  actifs: [...document.querySelectorAll(".menu-item-active")].map(a => a.textContent.trim()), // ["Employés"]
 })
 ```
 
@@ -197,7 +195,7 @@ Seule la bonne entrée de la sidebar est surlignée (pas les deux à la fois).
 3. Après création : la carte « Badge de Marie Dupont » affiche le QR PNG et **aucun code d'activation**. Un seul bouton SVG est présent :
    - « Copier l'image du badge » : `ClipboardItem({"image/png"})` si disponible, sinon toast orange invitant au clic droit sur le QR.
    - Aucun message d'erreur ne reste écrit dans la page : seul le toast en haut à droite disparaît après 5 s.
-4. Cliquer « Voir la liste des employés » : `Marie Dupont` apparaît avec les badges `Visage` et `Empreinte` grisés, badge `présent`, `Actif`, et le bouton « Enregistrer la biométrie » actif.
+4. Cliquer « Voir la liste des employés » : `Marie Dupont` apparaît avec les badges `Visage` et `Empreinte` grisés, badge `présent`, `Actif`, et le bouton « Gérer la biométrie » actif.
 
 ---
 
@@ -207,13 +205,15 @@ Sur `/employes/liste` :
 
 | Action | Résultat attendu |
 |---|---|
-| Modifier le `<select>` « Poste de Marie Dupont » → `Sans poste` | **Toast vert** « Employé mis à jour. » en haut à droite, ligne actualisée, aucun texte figé dans la page. |
+| Cliquer « Modifier » | Popup « Modifier l'employé » : nom, prénom, e-mail, poste et case « Compte actif » pré-remplis ; boutons « Enregistrer les modifications », « Gérer la biométrie » et « Annuler ». |
+| Modifier le poste → `Production`, puis enregistrer | **Toast vert** « Employé … mis à jour. », popup fermée, ligne actualisée, aucun texte figé dans la page. |
+| Saisir l'e-mail d'un autre employé puis enregistrer | Toast rouge « Un employé avec cette adresse e-mail existe déjà. » ; la popup reste ouverte, aucune donnée modifiée. |
 | Cliquer `Actif` | Devient `Désactivé` ; recliquer → `Actif` ; toast vert à chaque changement. |
 | Cliquer « Voir les infos » | Modale « Informations du badge » : QR, bouton de copie d'image, statut `Visage` et `Empreinte` (« enregistré » / « non enregistré »). Aucun code d'activation ni bouton de régénération. |
-| Cliquer « Enregistrer la biométrie » | Popup « Enregistrer la biométrie » : deux boutons `Enregistrer le visage` et `Enregistrer l'empreinte`, tous deux actifs au départ. |
-| Enregistrer le visage seul | Toast vert, badge `Visage` passe au vert dans la liste, la popup grise `Visage déjà enregistré` mais laisse `Empreinte`. Le bouton de ligne reste actif. |
-| Enregistrer ensuite l'empreinte | Toast vert « Biométrie complète… », badge `Empreinte` vert, les deux boutons de la popup sont grisés et le bouton de ligne « Enregistrer la biométrie » devient grisé. |
-| Tester l'ordre inverse (empreinte d'abord) sur un autre employé | Même comportement : seule la modalité manquante reste disponible, puis le bouton de ligne se grise quand visage et empreinte sont complets. |
+| Cliquer « Gérer la biométrie » | Popup « Enregistrer la biométrie » : deux boutons `Enregistrer le visage` et `Enregistrer l'empreinte`, tous deux actifs au départ. |
+| Enregistrer le visage seul | Toast vert, badge `Visage` passe au vert dans la liste, le bouton devient `Remplacer le visage` et `Enregistrer l'empreinte` reste disponible. Le bouton de ligne reste actif. |
+| Cliquer `Remplacer le visage` puis `Remplacer le modèle` | Confirmation orange « Un modèle facial est déjà enregistré… » avant la capture ; `Annuler` referme sans rien supprimer. Le remplacement supprime l'ancien modèle chiffré. |
+| Enregistrer ensuite l'empreinte | Toast vert « Biométrie complète… », badge `Empreinte` vert, les deux boutons deviennent `Remplacer…`. Le bouton de ligne « Gérer la biométrie » reste actif pour permettre un remplacement ou une réinitialisation. |
 | Créer un second employé `Supprimer Test` depuis `/employes`, revenir sur la liste, cliquer `Supprimer` | Icône `TrashBinIcon` visible dans le bouton, modale « Supprimer cet employé ? », ligne supprimée après confirmation, toast vert « Employé … supprimé. » |
 | Dans la modale de suppression, appuyer sur `Échap` ou cliquer « Annuler » | Aucune suppression ; le focus est sur « Annuler » à l'ouverture. |
 | Recharger la page (F5) | La liste persistée est toujours affichée. |
@@ -278,13 +278,14 @@ Get-ChildItem -Recurse -Path src -Include *.ts,*.tsx | Select-String -Pattern "w
 
 ### Postes et horaires (création séparée de la liste)
 
-- Sidebar Admin : deux entrées distinctes **« Créer un poste »** → `/postes` et **« Liste des postes »** → `/postes/liste`.
+- Sidebar Admin : une seule entrée **« Postes »** → `/postes`, surlignée aussi sur `/postes/liste`.
 - Sur `/postes` : quatre champs `type="time"` pré-remplis **07:30 / 12:00 / 14:00 / 17:30** ; bouton « Voir la liste des postes ».
 - Après création d'`Accueil`, toast vert ; le formulaire reste sur la page de création, sans tableau.
 - Sur `/postes/liste` : tableau « Postes et horaires configurés » avec les colonnes Libellé, Arrivée,
   Pause, Départ, Employés actifs, Statut et Actions.
-- « Modifier les horaires » → changer l'arrivée en `08:00` → toast vert « Horaires mis à jour. » et
-  ligne actualisée. « Valeurs par défaut » rétablit 07:30 / 12:00–14:00 / 17:30 ; « Annuler » ne modifie rien.
+- « Modifier » ouvre le libellé et les quatre horaires dans le même formulaire → changer le libellé et
+  l'arrivée en `08:00` → toast vert « Poste mis à jour. » et ligne actualisée. « Valeurs par défaut »
+  rétablit 07:30 / 12:00–14:00 / 17:30 ; « Annuler » ne modifie rien.
 - « Désactiver » / « Activer » basculent le statut ; toast orange à la désactivation, vert à la
   réactivation. Refus (toast rouge) si des employés actifs sont rattachés.
 - « Supprimer » ouvre d'abord la modale « Supprimer ce poste ? ». Confirmation -> toast vert et ligne

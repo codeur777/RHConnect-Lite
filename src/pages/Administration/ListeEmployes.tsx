@@ -3,7 +3,10 @@ import { Link } from "react-router";
 import BadgeInfosDialog from "../../components/common/BadgeInfosDialog";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import EnrolementBiometrieDialog from "../../components/common/EnrolementBiometrieDialog";
-import { EyeIcon, FingerprintIcon, PlusIcon, TrashBinIcon } from "../../icons";
+import ModifierEmployeDialog, {
+  type ValeursEditionEmploye,
+} from "../../components/common/ModifierEmployeDialog";
+import { EyeIcon, FingerprintIcon, PencilIcon, PlusIcon, TrashBinIcon } from "../../icons";
 import { useToast } from "../../context/toast";
 import {
   listerEmployes,
@@ -23,6 +26,7 @@ export default function ListeEmployes() {
   const [employeASupprimer, setEmployeASupprimer] = useState<Employe | null>(null);
   const [employeAAfficherId, setEmployeAAfficherId] = useState<string | null>(null);
   const [employeAEnrolerId, setEmployeAEnrolerId] = useState<string | null>(null);
+  const [employeEnEdition, setEmployeEnEdition] = useState<Employe | null>(null);
 
   const recharger = useCallback(async () => {
     const [listePostes, listeEmployes] = await Promise.all([listerPostes(), listerEmployes()]);
@@ -36,16 +40,31 @@ export default function ListeEmployes() {
       .finally(() => setChargement(false));
   }, [recharger, toast]);
 
-  const modifier = async (employe: Employe, changement: { actif?: boolean; posteId?: string }) => {
+  const basculerActif = async (employe: Employe) => {
     try {
       await modifierEmploye(employe.id, {
-        actif: changement.actif ?? Boolean(employe.actif),
-        posteId: changement.posteId !== undefined ? changement.posteId || null : employe.poste_id,
+        actif: !employe.actif,
+        posteId: employe.poste_id,
       });
       await recharger();
-      toast.succes("Employé mis à jour.");
+      toast.succes(employe.actif ? "Employé désactivé." : "Employé réactivé.");
     } catch (erreur) {
       toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    }
+  };
+
+  const enregistrerEdition = async (valeurs: ValeursEditionEmploye): Promise<boolean> => {
+    const employe = employeEnEdition;
+    if (!employe) return false;
+    try {
+      await modifierEmploye(employe.id, valeurs);
+      await recharger();
+      toast.succes(`Employé ${valeurs.prenom} ${valeurs.nom} mis à jour.`);
+      setEmployeEnEdition(null);
+      return true;
+    } catch (erreur) {
+      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+      return false;
     }
   };
 
@@ -106,22 +125,7 @@ export default function ListeEmployes() {
                 </td>
                 <td className="px-5 py-3 font-mono text-xs">{employe.matricule || "—"}</td>
                 <td className="px-5 py-3">{employe.email}</td>
-                <td className="px-5 py-3">
-                  <select
-                    aria-label={`Poste de ${employe.prenom} ${employe.nom}`}
-                    value={employe.poste_id || ""}
-                    onChange={evenement => modifier(employe, { posteId: evenement.target.value })}
-                    className="rounded border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                  >
-                    <option value="">Sans poste</option>
-                    {postes.map(poste => (
-                      <option key={poste.id} value={poste.id} disabled={!poste.actif}>
-                        {poste.libelle}
-                        {poste.actif ? "" : " (désactivé)"}
-                      </option>
-                    ))}
-                  </select>
-                </td>
+                <td className="px-5 py-3">{employe.poste_libelle || "—"}</td>
                 <td className="px-5 py-3">
                   <div className="flex flex-wrap gap-1 text-xs">
                     <span
@@ -166,7 +170,7 @@ export default function ListeEmployes() {
                 <td className="px-5 py-3">
                   <button
                     type="button"
-                    onClick={() => modifier(employe, { actif: !employe.actif })}
+                    onClick={() => basculerActif(employe)}
                     className={`rounded px-2 py-1 text-xs ${
                       employe.actif
                         ? "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-200"
@@ -180,6 +184,14 @@ export default function ListeEmployes() {
                   <div className="flex flex-wrap items-center gap-3">
                     <button
                       type="button"
+                      onClick={() => setEmployeEnEdition(employe)}
+                      className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline dark:text-brand-400"
+                    >
+                      <PencilIcon className="size-4" aria-hidden="true" />
+                      Modifier
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setEmployeAAfficherId(employe.id)}
                       className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline dark:text-brand-400"
                     >
@@ -189,32 +201,21 @@ export default function ListeEmployes() {
                     <button
                       type="button"
                       onClick={() => setEmployeAEnrolerId(employe.id)}
-                      disabled={
-                        !employe.actif ||
-                        Boolean(
-                          employe.visage_enregistre &&
-                            employe.empreinte_enregistre &&
-                            employe.visage_lisible &&
-                            employe.empreinte_lisible,
-                        )
-                      }
+                      disabled={!employe.actif}
                       title={
                         !employe.actif
-                          ? "Employé désactivé"
-                          : employe.visage_enregistre &&
-                              employe.empreinte_enregistre &&
-                              employe.visage_lisible &&
-                              employe.empreinte_lisible
-                            ? "Biométrie complète et lisible"
-                            : (employe.visage_enregistre && !employe.visage_lisible) ||
-                                (employe.empreinte_enregistre && !employe.empreinte_lisible)
-                              ? "Modèle illisible : ouvrez pour réinitialiser puis ré-enrôler"
+                          ? "Réactivez l'employé avant l'enrôlement."
+                          : (employe.visage_enregistre && !employe.visage_lisible) ||
+                              (employe.empreinte_enregistre && !employe.empreinte_lisible)
+                            ? "Modèle illisible : remplacez-le ou réinitialisez la biométrie."
+                            : employe.visage_enregistre && employe.empreinte_enregistre
+                              ? "Remplacer le visage et/ou l'empreinte, ou réinitialiser."
                               : "Enregistrer le visage et/ou l'empreinte"
                       }
                       className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline disabled:cursor-not-allowed disabled:text-gray-400 disabled:no-underline dark:text-brand-400 dark:disabled:text-gray-600"
                     >
                       <FingerprintIcon className="size-4" aria-hidden="true" />
-                      Enregistrer la biométrie
+                      Gérer la biométrie
                     </button>
                     <button
                       type="button"
@@ -256,6 +257,18 @@ export default function ListeEmployes() {
         employe={employeAEnroler}
         onFermer={() => setEmployeAEnrolerId(null)}
         onEnrole={recharger}
+      />
+
+      <ModifierEmployeDialog
+        employe={employeEnEdition}
+        postes={postes}
+        onFermer={() => setEmployeEnEdition(null)}
+        onBiometrie={() => {
+          const id = employeEnEdition?.id;
+          setEmployeEnEdition(null);
+          if (id) setEmployeAEnrolerId(id);
+        }}
+        onEnregistre={enregistrerEdition}
       />
 
       <ConfirmDialog

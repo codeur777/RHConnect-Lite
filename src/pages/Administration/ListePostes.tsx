@@ -15,15 +15,15 @@ import {
   desactiverPoste,
   HORAIRES_DEFAUT,
   listerPostes,
-  modifierHorairesPoste,
+  modifierPoste,
   supprimerPoste,
   type HorairesPoste,
   type Poste,
 } from "../../lib/employes";
 
-interface Edition {
+interface Edition extends HorairesPoste {
   id: string;
-  valeurs: HorairesPoste;
+  libelle: string;
 }
 
 /** Liste, horaires et état des postes : page séparée de la création. */
@@ -43,14 +43,14 @@ export default function ListePostes() {
       .finally(() => setChargement(false));
   }, [recharger, toast]);
 
-  const enregistrerHoraires = async () => {
+  const enregistrerPoste = async () => {
     if (!edition) return;
     setOccupe(true);
     try {
-      await modifierHorairesPoste(edition.id, edition.valeurs);
+      await modifierPoste(edition.id, edition);
       setEdition(null);
       await recharger();
-      toast.succes("Horaires mis à jour.");
+      toast.succes("Poste mis à jour.");
     } catch (erreur) {
       toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
     } finally {
@@ -136,24 +136,24 @@ export default function ListePostes() {
                 onModifier={() =>
                   setEdition({
                     id: poste.id,
-                    valeurs: {
-                      heure_arrivee: poste.heure_arrivee,
-                      debut_pause: poste.debut_pause,
-                      fin_pause: poste.fin_pause,
-                      heure_depart: poste.heure_depart,
-                    },
+                    libelle: poste.libelle,
+                    heure_arrivee: poste.heure_arrivee,
+                    debut_pause: poste.debut_pause,
+                    fin_pause: poste.fin_pause,
+                    heure_depart: poste.heure_depart,
                   })
                 }
+                onChangerLibelle={valeur =>
+                  setEdition(etat => (etat ? { ...etat, libelle: valeur } : etat))
+                }
                 onChanger={(cle, valeur) =>
-                  setEdition(etat =>
-                    etat ? { ...etat, valeurs: { ...etat.valeurs, [cle]: valeur } } : etat,
-                  )
+                  setEdition(etat => (etat ? { ...etat, [cle]: valeur } : etat))
                 }
                 onDefaut={() =>
-                  setEdition(etat => (etat ? { ...etat, valeurs: { ...HORAIRES_DEFAUT } } : etat))
+                  setEdition(etat => (etat ? { ...etat, ...HORAIRES_DEFAUT } : etat))
                 }
                 onAnnuler={() => setEdition(null)}
-                onEnregistrer={enregistrerHoraires}
+                onEnregistrer={enregistrerPoste}
                 onBasculer={() => basculerEtat(poste)}
                 onSupprimer={() => setPosteASupprimer(poste)}
               />
@@ -197,6 +197,7 @@ function PosteLigne({
   edition,
   occupe,
   onModifier,
+  onChangerLibelle,
   onChanger,
   onDefaut,
   onAnnuler,
@@ -208,6 +209,7 @@ function PosteLigne({
   edition: Edition | null;
   occupe: boolean;
   onModifier: () => void;
+  onChangerLibelle: (valeur: string) => void;
   onChanger: (cle: keyof HorairesPoste, valeur: string) => void;
   onDefaut: () => void;
   onAnnuler: () => void;
@@ -221,12 +223,24 @@ function PosteLigne({
         <tr className="text-gray-700 dark:text-gray-200">
           <td className="px-5 py-3 font-medium">{poste.libelle}</td>
           <td colSpan={6} className="px-5 py-3 text-xs text-gray-500">
-            Modification des horaires
+            Modification du libellé et des horaires
           </td>
         </tr>
         <tr className="bg-gray-50 dark:bg-gray-800/50">
           <td colSpan={7} className="px-5 py-4">
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="flex flex-col gap-1 text-xs font-medium">
+              Libellé du poste
+              <input
+                aria-label={`Libellé de ${poste.libelle}`}
+                required
+                minLength={2}
+                maxLength={60}
+                value={edition.libelle}
+                onChange={evenement => onChangerLibelle(evenement.target.value)}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              />
+            </label>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
               {(
                 [
                   ["heure_arrivee", "Heure d'arrivée"],
@@ -241,7 +255,7 @@ function PosteLigne({
                     aria-label={`${libelle} de ${poste.libelle}`}
                     type="time"
                     required
-                    value={edition.valeurs[cle]}
+                    value={edition[cle]}
                     onChange={evenement => onChanger(cle, evenement.target.value)}
                     className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
                   />
@@ -308,7 +322,7 @@ function PosteLigne({
             className="inline-flex items-center gap-1 text-xs text-brand-600 hover:underline dark:text-brand-400"
           >
             <PencilIcon className="size-4" aria-hidden="true" />
-            Modifier les horaires
+            Modifier
           </button>
           <button
             type="button"

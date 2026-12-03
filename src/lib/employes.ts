@@ -156,17 +156,52 @@ export async function creerPoste(
   return id;
 }
 
-/** Met à jour les horaires d'un poste sans toucher à son libellé ni à son statut. */
-export async function modifierHorairesPoste(id: string, horaires: HorairesPoste): Promise<void> {
+export interface ModificationsPoste extends HorairesPoste {
+  libelle: string;
+}
+
+/** Met à jour le libellé et les horaires d'un poste. */
+export async function modifierPoste(id: string, donnees: ModificationsPoste): Promise<void> {
   const postes = await query<{ libelle: string }>("SELECT libelle FROM postes WHERE id = ?", [id]);
   if (!postes.length) throw new Error("Poste introuvable.");
+  const libelle = donnees.libelle.trim();
+  if (libelle.length < 2 || libelle.length > 60) {
+    throw new Error("Le libellé du poste doit contenir entre 2 et 60 caractères.");
+  }
+  const horaires: HorairesPoste = {
+    heure_arrivee: donnees.heure_arrivee,
+    debut_pause: donnees.debut_pause,
+    fin_pause: donnees.fin_pause,
+    heure_depart: donnees.heure_depart,
+  };
   const erreurHoraires = validerHoraires(horaires);
   if (erreurHoraires) throw new Error(erreurHoraires);
-  await run(
-    "UPDATE postes SET heure_arrivee = ?, debut_pause = ?, fin_pause = ?, heure_depart = ? WHERE id = ?",
-    [horaires.heure_arrivee, horaires.debut_pause, horaires.fin_pause, horaires.heure_depart, id],
+  try {
+    await run(
+      `UPDATE postes
+          SET libelle = ?, heure_arrivee = ?, debut_pause = ?, fin_pause = ?, heure_depart = ?
+        WHERE id = ?`,
+      [
+        libelle,
+        horaires.heure_arrivee,
+        horaires.debut_pause,
+        horaires.fin_pause,
+        horaires.heure_depart,
+        id,
+      ],
+    );
+  } catch (erreur) {
+    const message = erreur instanceof Error ? erreur.message : String(erreur);
+    if (/UNIQUE constraint failed: postes\.libelle/i.test(message)) {
+      throw new Error("Un poste portant ce nom existe déjà.");
+    }
+    throw new Error(`Modification du poste impossible : ${message}`);
+  }
+  await journaliser(
+    "poste_modifie",
+    id,
+    `${postes[0].libelle} → ${libelle} · ${horaires.heure_arrivee}/${horaires.debut_pause}-${horaires.fin_pause}/${horaires.heure_depart}`,
   );
-  await journaliser("poste_horaires_modifies", id, postes[0].libelle);
 }
 
 export async function desactiverPoste(id: string): Promise<void> {
@@ -294,7 +329,7 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
   } catch (erreur) {
     const message = erreur instanceof Error ? erreur.message : String(erreur);
     if (/UNIQUE constraint failed: utilisateurs\.email/i.test(message)) {
-      throw new Error("Un employé avec cette adresse e-mail existe déjà sur ce poste.");
+      throw new Error("Un employé avec cette adresse e-mail existe déjà.");
     }
     throw new Error(`Création de l'employé impossible : ${message}`);
   }
@@ -302,29 +337,79 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
   return { id, nom, prenom, matricule, email, payloadQr };
 }
 
-/** Active/désactive un employé et/ou change son poste. Le compte Admin est intact. */
+export interface ModificationsEmploye {
+  actif: boolean;
+  posteId: string | null;
+  /** Champs facultatifs : absents, les valeurs actuelles sont conservées. */
+  nom?: string;
+  prenom?: string;
+  email?: string;
+}
+
+/**
+ * Modifie l'identité, le poste et l'état d'un employé. Les champs d'identité
+ * sont facultatifs pour permettre la bascule rapide actif/inactif depuis la
+ * liste. Le compte Admin est intact.
+ */
 export async function modifierEmploye(
   id: string,
-  { actif, posteId }: { actif: boolean; posteId: string | null },
+  donnees: ModificationsEmploye,
 ): Promise<void> {
-  const utilisateurs = await query<{ role: string }>("SELECT role FROM utilisateurs WHERE id = ?", [id]);
+  const utilisateurs = await query<{
+    role: string;
+    nom: string;
+    prenom: string;
+    email: string;
+    actif: number;
+    poste_id: string | null;
+  }>(
+    "SELECT role, nom, prenom, email, actif, poste_id FROM utilisateurs WHERE id = ?",
+    [id],
+  );
   if (!utilisateurs.length) throw new Error("Employé introuvable.");
   if (utilisateurs[0].role !== "employe") throw new Error("Le compte Admin ne peut pas être modifié ici.");
 
-  if (posteId) {
+  const actuel = utilisateurs[0];
+  const nom = (donnees.nom ?? actuel.nom).trim();
+  const prenom = (donnees.prenom ?? actuel.prenom).trim();
+  const email = (donnees.email ?? actuel.email).trim().toLowerCase();
+  if (!nom || !prenom) throw new Error("Le nom et le prénom sont obligatoires.");
+  if (!emailValide(email)) throw new Error("Adresse e-mail invalide.");
+
+  /* Conserver un poste devenu inactif est autorisé ; seul un changement vers
+     un poste inactif est refusé. */
+  if (donnees.posteId && donnees.posteId !== actuel.poste_id) {
     const postes = await query<{ n: number }>(
       "SELECT COUNT(*) AS n FROM postes WHERE id = ? AND actif = 1",
-      [posteId],
+      [donnees.posteId],
     );
     if (!postes[0]?.n) throw new Error("Le poste sélectionné est introuvable ou désactivé.");
   }
 
-  await run("UPDATE utilisateurs SET actif = ?, poste_id = ? WHERE id = ?", [
-    actif ? 1 : 0,
-    posteId,
+  try {
+    await run(
+      "UPDATE utilisateurs SET nom = ?, prenom = ?, email = ?, actif = ?, poste_id = ? WHERE id = ?",
+      [nom, prenom, email, donnees.actif ? 1 : 0, donnees.posteId, id],
+    );
+  } catch (erreur) {
+    const message = erreur instanceof Error ? erreur.message : String(erreur);
+    if (/UNIQUE constraint failed: utilisateurs\.email/i.test(message)) {
+      throw new Error("Un employé avec cette adresse e-mail existe déjà.");
+    }
+    throw new Error(`Modification de l'employé impossible : ${message}`);
+  }
+
+  const actifChange = Boolean(actuel.actif) !== donnees.actif;
+  const action = actifChange
+    ? donnees.actif
+      ? "employe_active"
+      : "employe_desactive"
+    : "employe_modifie";
+  await journaliser(
+    action,
     id,
-  ]);
-  await journaliser(actif ? "employe_active" : "employe_desactive", id, `poste=${posteId || "aucun"}`);
+    `${prenom} ${nom} · ${email} · poste=${donnees.posteId || "aucun"} · actif=${donnees.actif ? "oui" : "non"}`,
+  );
 }
 
 /** Suppression possible uniquement si l'employé n'a aucun pointage. */

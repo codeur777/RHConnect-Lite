@@ -21,11 +21,9 @@ type NavItem = { name: string; path: string; icon: ReactNode };
 const ITEMS_ADMIN: NavItem[] = [
   { name: "Tableau de bord", path: "/dashboard", icon: <PieChartIcon /> },
   { name: "Pointage", path: "/pointage", icon: <GridIcon /> },
-  { name: "Ajouter un employé", path: "/employes", icon: <UserCircleIcon /> },
-  { name: "Liste des employés", path: "/employes/liste", icon: <ListIcon /> },
+  { name: "Employés", path: "/employes", icon: <UserCircleIcon /> },
   { name: "Paramètres", path: "/parametres", icon: <SettingsIcon /> },
-  { name: "Créer un poste", path: "/postes", icon: <BoxCubeIcon /> },
-  { name: "Liste des postes", path: "/postes/liste", icon: <ListIcon /> },
+  { name: "Postes", path: "/postes", icon: <BoxCubeIcon /> },
   { name: "Pointages", path: "/pointages", icon: <ListIcon /> },
   { name: "Notifications", path: "/notifications", icon: <BellIcon /> },
   { name: "Diagnostic", path: "/diagnostic", icon: <InfoIcon /> },
@@ -79,7 +77,11 @@ const AppSidebar: React.FC = () => {
           </h2>
           <ul className="flex flex-col gap-2">
             {items.map(item => {
-              const actif = location.pathname === item.path;
+              /* « Employés » et « Postes » regroupent création et liste : le
+                 menu reste actif sur /employes/liste et /postes/liste. */
+              const actif =
+                location.pathname === item.path ||
+                location.pathname.startsWith(`${item.path}/`);
               return (
                 <li key={item.path}>
                   <Link

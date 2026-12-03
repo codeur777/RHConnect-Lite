@@ -2,7 +2,7 @@
 
 import { chargerUtilisateur, lireIdSession } from "./auth";
 import { chiffrerModele, dechiffrerModele } from "./cleBiometrie";
-import { journaliser, query, transaction } from "./db";
+import { journaliser, query, transaction, type EtapeTransaction } from "./db";
 import { testerAgent, identifierEmpreinte as identifierEmpreinteSurAgent } from "./empreinte";
 
 export interface ModeleVisage {
@@ -96,9 +96,14 @@ async function exigerAdmin(): Promise<void> {
 export async function enregistrerBiometrie(options: {
   utilisateurId: string;
   modele: ModeleBiometrie;
+  /**
+   * Remplace un modèle déjà enregistré pour cette modalité. Sans ce drapeau,
+   * un doublon est refusé (création initiale).
+   */
+  remplacer?: boolean;
 }): Promise<void> {
   await exigerAdmin();
-  const { utilisateurId, modele } = options;
+  const { utilisateurId, modele, remplacer = false } = options;
   const utilisateurs = await query<{ role: string }>(
     "SELECT role FROM utilisateurs WHERE id = ? AND actif = 1",
     [utilisateurId],
@@ -111,11 +116,11 @@ export async function enregistrerBiometrie(options: {
     "SELECT id FROM biometries WHERE utilisateur_id = ? AND type = ? LIMIT 1",
     [utilisateurId, modele.type],
   );
-  if (existants.length) {
+  if (existants.length && !remplacer) {
     throw new Error(
       modele.type === "visage"
-        ? "Le visage de cet employé est déjà enregistré."
-        : "L'empreinte de cet employé est déjà enregistrée.",
+        ? "Le visage de cet employé est déjà enregistré. Utilisez « Remplacer » pour le modifier."
+        : "L'empreinte de cet employé est déjà enregistrée. Utilisez « Remplacer » pour la modifier.",
     );
   }
 
@@ -133,9 +138,21 @@ export async function enregistrerBiometrie(options: {
 
   const { chiffre, iv } = await chiffrerModele(modele);
   const maintenant = new Date().toISOString();
-  const action = complet ? "biometrie_enrolee" : "biometrie_modale_ajoutee";
+  const remplacement = existants.length > 0;
+  const action = remplacement
+    ? "biometrie_remplacee"
+    : complet
+      ? "biometrie_enrolee"
+      : "biometrie_modale_ajoutee";
 
-  await transaction([
+  const etapes: EtapeTransaction[] = [];
+  if (remplacement) {
+    etapes.push({
+      sql: "DELETE FROM biometries WHERE utilisateur_id = ? AND type = ?",
+      bind: [utilisateurId, modele.type],
+    });
+  }
+  etapes.push(
     {
       sql: `INSERT INTO biometries
               (id, utilisateur_id, type, modele_chiffre, iv, lecteur_id, cree_le)
@@ -161,12 +178,18 @@ export async function enregistrerBiometrie(options: {
         action,
         utilisateurId,
         `${modele.type} · chiffré AES-GCM · ${
-          complet ? "biométrie complète" : "en attente de l'autre modalité"
+          remplacement
+            ? "modèle remplacé"
+            : complet
+              ? "biométrie complète"
+              : "en attente de l'autre modalité"
         } · aucune donnée en clair`,
         maintenant,
       ],
     },
-  ]);
+  );
+
+  await transaction(etapes);
 }
 
 async function etatsDepuisLignes(

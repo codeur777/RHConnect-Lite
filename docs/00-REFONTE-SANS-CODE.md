@@ -62,13 +62,16 @@ un mot de passe et peut ouvrir une session.
 ## Enrôlement biométrique (Admin)
 
 L'enrôlement se fait depuis la liste des employés de l'administration, avec le
-bouton « Enregistrer la biométrie » de chaque ligne, et directement sur la page
-de création d'un employé juste après sa création :
+bouton « Gérer la biométrie » de chaque ligne, la popup « Modifier » de l'employé
+(identité, e-mail, poste, actif) et directement sur la page de création d'un
+employé juste après sa création :
 
 - la popup propose « Enregistrer le visage » et « Enregistrer l'empreinte » ;
-- une modalité déjà enregistrée est grisée et ne peut pas être remplacée ici ;
-- le bouton de ligne est grisé lorsque le visage **et** l'empreinte sont complets
-  et lisibles ;
+- une modalité déjà enregistrée peut être remplacée après confirmation explicite :
+  l'ancien modèle chiffré est supprimé et remplacé, sans jamais conserver les
+  deux versions ;
+- le bouton de ligne reste actif même lorsque le visage **et** l'empreinte sont
+  complets, pour permettre le remplacement ou la réinitialisation ;
 - l'employé peut être créé sans biométrie, puis enrôlé plus tard ;
 - aucune biométrie n'est ajoutée depuis l'écran de pointage.
 

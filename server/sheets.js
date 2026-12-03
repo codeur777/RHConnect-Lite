@@ -151,6 +151,49 @@ async function obtenirOnglet(client, spreadsheetId, sheetName) {
 }
 
 /**
+ * Garantit la présence de la ligne d'en-tête A:H. Si l'onglet contient déjà
+ * des pointages sans en-tête, une ligne est insérée en haut pour ne rien
+ * écraser ; les données existantes sont conservées et décalées d'une ligne.
+ */
+async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
+  const lecture = await client.request({
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A1:H1`,
+    method: "GET",
+  });
+  const premiere = lecture.data?.values?.[0] || [];
+  const enteteComplet = COLONNES.every(
+    (colonne, index) => String(premiere[index] ?? "").trim() === colonne,
+  );
+  if (enteteComplet) return;
+
+  const enteteConnu = String(premiere[0] ?? "").trim() === COLONNES[0];
+  const contientDonnees = premiere.some(valeur => String(valeur ?? "").trim() !== "");
+  if (!enteteConnu && contientDonnees) {
+    await client.request({
+      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+      method: "POST",
+      data: {
+        requests: [
+          {
+            insertDimension: {
+              range: { sheetId, dimension: "ROWS", startIndex: 0, endIndex: 1 },
+              inheritFromBefore: false,
+            },
+          },
+        ],
+      },
+    });
+  }
+
+  await client.request({
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A1:H1`,
+    method: "PUT",
+    params: { valueInputOption: "RAW" },
+    data: { values: [COLONNES] },
+  });
+}
+
+/**
  * Écrit puis supprime une ligne d'essai pour prouver que le classeur est
  * accessible en écriture avec le compte de service.
  */
@@ -164,6 +207,7 @@ export async function testerClasseur({ spreadsheetId, sheetName }) {
 
   const { client, email } = await obtenirClient(spreadsheetId);
   const sheetId = await obtenirOnglet(client, spreadsheetId, sheetName);
+  await assurerEntetes(client, spreadsheetId, sheetName, sheetId);
 
   const maintenant = new Date().toISOString();
   const ajout = await client.request({
@@ -217,7 +261,7 @@ async function ecrireSynthese(client, spreadsheetId, pointages) {
   if (!pointages.length) return { ok: true, lignes: 0, en_retard: 0 };
 
   const metadonnees = await client.request({
-    url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title`,
+    url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title,sheets.basicFilter`,
     method: "GET",
   });
   let onglet = (metadonnees.data?.sheets || []).find(item => item.properties?.title === NOM_SYNTHESE);
@@ -260,6 +304,22 @@ async function ecrireSynthese(client, spreadsheetId, pointages) {
       fields: "userEnteredFormat(backgroundColor,textFormat)",
     },
   });
+
+  /* Filtres par colonne sur la ligne d'en-tête (nom, heures, statut, retards…). */
+  if (!onglet.basicFilter) {
+    misesEnPage.push({
+      setBasicFilter: {
+        filter: {
+          range: {
+            sheetId,
+            startRowIndex: 0,
+            startColumnIndex: 0,
+            endColumnIndex: COLONNES_SYNTHESE.length,
+          },
+        },
+      },
+    });
+  }
 
   const lecture = await client.request({
     url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A2:P5000`,
@@ -390,7 +450,8 @@ export async function ecrireLignes({ spreadsheetId, sheetName, lignes, ids = [],
   }
 
   const { client } = await obtenirClient(spreadsheetId);
-  await obtenirOnglet(client, spreadsheetId, sheetName);
+  const sheetId = await obtenirOnglet(client, spreadsheetId, sheetName);
+  await assurerEntetes(client, spreadsheetId, sheetName, sheetId);
   const valeurs = lignes.map(ligne => ligne.map(sansFormule));
 
   const reponse = await client.request({
