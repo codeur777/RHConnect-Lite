@@ -93,7 +93,8 @@ export function RequireRole({ role }: { role?: "admin" | "employe" }) {
   const { utilisateur, pret } = useSession();
 
   if (!pret) return <Chargement />;
-  if (!utilisateur) return <Navigate to="/connexion" replace />;
+  /* Sans session, on revient à l'écran de pointage public, pas à la connexion Admin. */
+  if (!utilisateur) return <Navigate to="/" replace />;
   if (role && utilisateur.role !== role) {
     return <Navigate to={utilisateur.role === "admin" ? "/employes" : "/pointage"} replace />;
   }

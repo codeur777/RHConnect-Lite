@@ -125,7 +125,8 @@ Sur une page connectée (`/employes`, `/postes`, `/pointage`) :
   - `Postes` → `/postes` (icône boîte), reste surlignée sur `/postes/liste` ;
   - `Paramètres` → `/parametres` (icône engrenage, Admin uniquement).
 - Aucune occurrence de `TailAdmin` dans l'en-tête ni la sidebar.
-- Cliquer « Se déconnecter » : une **modale** « Se déconnecter ? » s'ouvre (`role="dialog"`). « Annuler » garde la session ; confirmer redirige vers `/connexion`. Aucune fenêtre native du navigateur.
+- Cliquer sur le logo de la sidebar ou de l'en-tête : la page courante est **actualisée** (même URL), sans retour à l'accueil public.
+- Cliquer « Se déconnecter » : une **modale** « Se déconnecter ? » s'ouvre (`role="dialog"`). « Annuler » garde la session ; confirmer redirige vers l'écran de pointage public `/`. Aucune fenêtre native du navigateur.
 
 Contrôle dans la console du navigateur :
 
@@ -389,17 +390,17 @@ Uniquement si vous voulez contrôler visuellement l'écran de blocage global (`G
 | 2 | `npm run cloudflare:dev` | Wrangler et D1 locale prêts, aucun code de test | ☐ |
 | 3 | Wizard : stepper, compte de service, succès | Icônes SVG, pas de `✓`/`⚠️` | ☐ |
 | 4 | Header desktop/mobile | `RHConnect Lite`, ni recherche ni `⌘ K` | ☐ |
-| 5 | Sidebar | 2 entrées employés distinctes, logo `RHConnect Lite` | ☐ |
+| 5 | Sidebar | Entrées `Employés` et `Postes` fusionnées, `Paramètres` juste au-dessus de la déconnexion, logo qui actualise la page | ☐ |
 | 6 | SVG logo clair/sombre/auth | Wordmark `RHConnect Lite`, pas de TailAdmin | ☐ |
 | 7 | `/employes` | 1 formulaire, 0 tableau | ☐ |
 | 8 | `/employes/liste` | 0 formulaire, 1 tableau, 1 seul item actif | ☐ |
 | 9 | Création + badge | QR seul, aucun code d'activation, bouton « Copier l'image » | ☐ |
-| 10 | Liste employés : infos, enrôlement biométrie, modification, suppression | Popup visage/empreinte, boutons grisés si modalité déjà enregistrée, bouton de ligne grisé si biométrie complète | ☐ |
+| 10 | Liste employés : infos, biométrie, modification, suppression | Popup visage/empreinte avec remplacement après confirmation, bouton de ligne toujours actif | ☐ |
 | 11 | Accueil public + pointage + `/parametres` | 4 boutons, 3 méthodes, badge seul seulement si visage ET empreinte, aucun enrôlement ni code au pointage, gate Admin | ☐ |
 | 11 bis | Tableau de bord `/dashboard` | Métriques SQLite réelles, 5 périodes, graphiques, aucun mock | ☐ |
 | 12 | Modales (suppression, déconnexion, enrôlement biométrique, restauration) | `role="dialog"`, Échap/Annuler, aucun `window.confirm` | ☐ |
 | 13 | Regex « zéro sticker » sur les écrans | Tableau vide | ☐ |
-| 14 | `/postes` et `/postes/liste` | Création seule avec 07:30 / 12:00–14:00 / 17:30 ; liste, horaires, Activer/Désactiver, Supprimer (modale) | ☐ |
+| 14 | `/postes` et `/postes/liste` | Création seule avec 07:30 / 12:00–14:00 / 17:30 ; liste, libellé + horaires, Activer/Désactiver, Supprimer (modale) | ☐ |
 | 15 | Notifications | `/notifications` Admin : lire, tout lire, supprimer, vider ; retards persistés réels, aucun mock | ☐ |
 | 16 | Diagnostic | Header/sidebar présents, lien retour, réinitialisation de la simulation | ☐ |
 | 17 | Nettoyage local | D1 locale vierge et wizard au prochain lancement | ☐ |

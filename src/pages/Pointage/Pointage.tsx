@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useNavigate } from "react-router";
 import { CameraIcon, FingerprintIcon, UserCircleIcon } from "../../icons";
 import AccesAdministration from "../../components/common/AccesAdministration";
 import BandeauSynchronisation from "../../components/pointage/BandeauSynchronisation";
@@ -79,6 +80,7 @@ function modaliteDisponible(etat: Modalites, methode: Methode): boolean {
 /** `kiosque` = écran d'entrée du service, accessible sans session ouverte. */
 export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const { utilisateur, deconnecter } = useSession();
+  const navigate = useNavigate();
   const { rafraichir: rafraichirFile } = useFile();
   const toast = useToast();
   const [employe, setEmploye] = useState<EmployeBadge | null>(null);
@@ -483,7 +485,10 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
           {!kiosque && (
             <button
               type="button"
-              onClick={deconnecter}
+              onClick={() => {
+                deconnecter();
+                navigate("/", { replace: true });
+              }}
               className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
             >
               Se déconnecter

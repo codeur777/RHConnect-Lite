@@ -20,7 +20,8 @@ export default function UserDropdown() {
   const seDeconnecter = async () => {
     setConfirmation(false);
     deconnecter();
-    navigate("/connexion", { replace: true });
+    /* Retour à l'écran de pointage public, pas à la connexion Admin. */
+    navigate("/", { replace: true });
   };
 
   return (

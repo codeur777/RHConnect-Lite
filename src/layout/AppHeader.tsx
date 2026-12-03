@@ -1,6 +1,5 @@
 import { useState } from "react";
 
-import { Link } from "react-router";
 import { useSidebar } from "../context/SidebarContext";
 import { ThemeToggleButton } from "../components/common/ThemeToggleButton";
 import NotificationDropdown from "../components/header/NotificationDropdown";
@@ -65,16 +64,18 @@ const AppHeader: React.FC = () => {
             )}
           </button>
 
-          <Link
-            to="/"
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
             className="flex items-center gap-2 lg:hidden"
-            aria-label="RHConnect Lite — Accueil"
+            aria-label="Actualiser la page courante"
+            title="Actualiser la page"
           >
             <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
             <span className="text-sm font-semibold text-gray-900 dark:text-white">
               RHConnect Lite
             </span>
-          </Link>
+          </button>
 
           <button
             onClick={toggleApplicationMenu}
@@ -97,10 +98,16 @@ const AppHeader: React.FC = () => {
             </svg>
           </button>
 
-          <Link to="/" className="hidden items-center gap-2 lg:flex" aria-label="RHConnect Lite — Accueil">
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="hidden items-center gap-2 lg:flex"
+            aria-label="Actualiser la page courante"
+            title="Actualiser la page"
+          >
             <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
             <span className="text-sm font-semibold text-gray-900 dark:text-white">RHConnect Lite</span>
-          </Link>
+          </button>
         </div>
         <div
           className={`${

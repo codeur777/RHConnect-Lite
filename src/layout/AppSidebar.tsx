@@ -22,11 +22,12 @@ const ITEMS_ADMIN: NavItem[] = [
   { name: "Tableau de bord", path: "/dashboard", icon: <PieChartIcon /> },
   { name: "Pointage", path: "/pointage", icon: <GridIcon /> },
   { name: "Employés", path: "/employes", icon: <UserCircleIcon /> },
-  { name: "Paramètres", path: "/parametres", icon: <SettingsIcon /> },
   { name: "Postes", path: "/postes", icon: <BoxCubeIcon /> },
   { name: "Pointages", path: "/pointages", icon: <ListIcon /> },
   { name: "Notifications", path: "/notifications", icon: <BellIcon /> },
   { name: "Diagnostic", path: "/diagnostic", icon: <InfoIcon /> },
+  /* Paramètres reste volontairement en dernier, juste au-dessus de la déconnexion. */
+  { name: "Paramètres", path: "/parametres", icon: <SettingsIcon /> },
 ];
 
 const ITEMS_EMPLOYE: NavItem[] = [{ name: "Pointage", path: "/pointage", icon: <GridIcon /> }];
@@ -44,7 +45,8 @@ const AppSidebar: React.FC = () => {
   const seDeconnecter = async () => {
     setConfirmationDeconnexion(false);
     deconnecter();
-    navigate("/connexion", { replace: true });
+    /* Retour à l'écran de pointage public, pas à la connexion Admin. */
+    navigate("/", { replace: true });
   };
 
   return (
@@ -56,14 +58,21 @@ const AppSidebar: React.FC = () => {
       onMouseLeave={() => setIsHovered(false)}
     >
       <div className={`py-8 flex ${ouvert ? "justify-start" : "lg:justify-center"}`}>
-        <Link to="/" className="flex items-center gap-2" aria-label="RHConnect Lite — Accueil">
+        {/* Le logo actualise la page courante : il ne quitte jamais l'écran en cours. */}
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+          className="flex items-center gap-2"
+          aria-label="Actualiser la page courante"
+          title="Actualiser la page"
+        >
           <img src="/icons/icon-192.png" alt="RHConnect Lite" width={36} height={36} className="rounded-lg" />
           {ouvert && (
             <span className="text-base font-semibold text-gray-900 dark:text-white">
               RHConnect Lite
             </span>
           )}
-        </Link>
+        </button>
       </div>
 
       <div className="flex flex-col overflow-y-auto duration-300 ease-linear no-scrollbar">
