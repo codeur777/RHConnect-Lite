@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { AlertIcon, CheckLineIcon } from "../../icons";
+import { AlertIcon, CheckLineIcon, FolderIcon } from "../../icons";
 import { useToast } from "../../context/toast";
+import RestaurationConfiguration from "../../components/common/RestaurationConfiguration";
 import { hacherMotDePasse, validerMotDePasse } from "../../lib/auth";
 import {
   estInstalle,
@@ -12,7 +13,7 @@ import {
   type InformationsClasseur,
   type TypeAppareil,
 } from "../../lib/config";
-import { query, transaction } from "../../lib/db";
+import { lireMeta, query, transaction } from "../../lib/db";
 
 const ETAPES = ["Google Sheet", "Compte Admin"];
 const APPAREILS: { valeur: TypeAppareil; libelle: string }[] = [
@@ -82,10 +83,25 @@ function Stepper({ actuelle }: { actuelle: number }) {
   );
 }
 
+function BoutonAncienneConfiguration({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="inline-flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+    >
+      <FolderIcon className="size-4" aria-hidden="true" />
+      Partir d'une ancienne configuration ?
+    </button>
+  );
+}
+
 export default function Wizard() {
   const toast = useToast();
   const [etape, setEtape] = useState(1);
   const [dejaInstalle, setDejaInstalle] = useState<boolean | null>(null);
+  const [restaurationAttente, setRestaurationAttente] = useState(false);
+  const [restaurationOuverte, setRestaurationOuverte] = useState(false);
   const [lienSheet, setLienSheet] = useState("");
   const [sheetName, setSheetName] = useState("");
   const [typeAppareil, setTypeAppareil] = useState<TypeAppareil>("pc");
@@ -103,9 +119,26 @@ export default function Wizard() {
   const spreadsheetId = extraireSpreadsheetId(lienSheet);
 
   useEffect(() => {
-    estInstalle()
-      .then(setDejaInstalle)
-      .catch(() => setDejaInstalle(false));
+    let actif = true;
+    (async () => {
+      try {
+        const installe = await estInstalle();
+        if (!actif) return;
+        setDejaInstalle(installe);
+        if (!installe) {
+          const etat = await lireMeta("etat_installation");
+          if (actif) setRestaurationAttente(etat === "restauration_en_attente");
+        }
+      } catch {
+        if (actif) {
+          setDejaInstalle(false);
+          setRestaurationAttente(false);
+        }
+      }
+    })();
+    return () => {
+      actif = false;
+    };
   }, []);
 
   /* Le compte de service à partager dépend du classeur saisi : le serveur
@@ -217,12 +250,56 @@ export default function Wizard() {
 
   if (dejaInstalle && etape !== 3) {
     return (
-      <div className="mx-auto max-w-xl rounded-xl bg-white p-8 text-center shadow dark:bg-gray-900">
-        <h1 className="text-xl font-bold text-gray-900 dark:text-white">Poste déjà configuré</h1>
-        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
-          Ce poste possède déjà sa configuration Google Sheet et un compte Admin. Aucune nouvelle
-          installation n'est possible sans effacement préalable des données locales.
-        </p>
+      <div className="min-h-screen bg-gray-100 p-4 text-gray-900 dark:bg-gray-950 dark:text-white md:p-8">
+        <div className="mx-auto flex max-w-xl justify-end">
+          <BoutonAncienneConfiguration onClick={() => setRestaurationOuverte(true)} />
+        </div>
+        <div className="mx-auto mt-4 max-w-xl rounded-xl bg-white p-8 text-center shadow dark:bg-gray-900">
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Poste déjà configuré</h1>
+          <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+            Ce poste possède déjà sa configuration Google Sheet et un compte Admin. Aucune nouvelle
+            installation n'est possible sans effacement préalable des données locales.
+          </p>
+          <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+            Pour reprendre une sauvegarde exportée depuis Paramètres, utilisez le bouton
+            « Partir d'une ancienne configuration ? » en haut à droite.
+          </p>
+        </div>
+        <RestaurationConfiguration
+          ouvert={restaurationOuverte}
+          onFermer={() => setRestaurationOuverte(false)}
+        />
+      </div>
+    );
+  }
+
+  if (restaurationAttente && etape !== 3) {
+    return (
+      <div className="min-h-screen bg-gray-100 p-4 text-gray-900 dark:bg-gray-950 dark:text-white md:p-8">
+        <div className="mx-auto flex max-w-xl justify-end">
+          <BoutonAncienneConfiguration onClick={() => setRestaurationOuverte(true)} />
+        </div>
+        <div className="mx-auto mt-4 max-w-xl rounded-xl bg-white p-8 text-center shadow dark:bg-gray-900">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-orange-100 text-orange-700 dark:bg-orange-950 dark:text-orange-300">
+            <FolderIcon className="size-7" aria-hidden="true" />
+          </div>
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Restauration en attente</h1>
+          <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+            Une sauvegarde a été importée, mais le test du Google Sheet et de la conformité de la
+            base n'a pas encore été validé. Le poste reste inactif tant que ce test n'a pas réussi.
+          </p>
+          <button
+            type="button"
+            onClick={() => setRestaurationOuverte(true)}
+            className="mt-5 rounded-lg bg-brand-600 px-6 py-3 text-sm font-medium text-white hover:bg-brand-700"
+          >
+            Reprendre la restauration
+          </button>
+        </div>
+        <RestaurationConfiguration
+          ouvert={restaurationOuverte}
+          onFermer={() => setRestaurationOuverte(false)}
+        />
       </div>
     );
   }
@@ -254,7 +331,10 @@ export default function Wizard() {
 
   return (
     <div className="min-h-screen bg-gray-100 p-4 text-gray-900 dark:bg-gray-950 dark:text-white md:p-8">
-      <div className="mx-auto max-w-3xl rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900 md:p-8">
+      <div className="mx-auto flex max-w-3xl justify-end">
+        <BoutonAncienneConfiguration onClick={() => setRestaurationOuverte(true)} />
+      </div>
+      <div className="mx-auto mt-4 max-w-3xl rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900 md:p-8">
         <header className="mb-6">
           <h1 className="text-2xl font-bold">Configuration initiale</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
@@ -403,6 +483,11 @@ export default function Wizard() {
           </section>
         )}
       </div>
+
+      <RestaurationConfiguration
+        ouvert={restaurationOuverte}
+        onFermer={() => setRestaurationOuverte(false)}
+      />
     </div>
   );
 }

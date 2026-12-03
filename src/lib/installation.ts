@@ -45,6 +45,15 @@ export function obtenirJetonInstallation(): Promise<string> {
   return promesseJeton;
 }
 
+/**
+ * Vide le cache mémoire du jeton. À appeler juste après l'import d'une base :
+ * la sauvegarde contient son propre `installation_token`, qui doit remplacer
+ * celui qui était éventuellement déjà en mémoire.
+ */
+export function reinitialiserJetonInstallation(): void {
+  promesseJeton = null;
+}
+
 /** En-têtes à ajouter à toutes les requêtes API liées à une installation. */
 export async function enTetesInstallation(): Promise<Record<string, string>> {
   return { [EN_TETE]: await obtenirJetonInstallation() };

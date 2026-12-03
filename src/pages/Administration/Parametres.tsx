@@ -13,6 +13,7 @@ import {
   type EtatAgent,
 } from "../../lib/empreinte";
 import { exporterPointagesXlsx } from "../../lib/export";
+import { reinitialiserJetonInstallation } from "../../lib/installation";
 import { etatSynchronisation, synchroniserMaintenant } from "../../lib/sync";
 
 interface EmployeLigne {
@@ -183,6 +184,7 @@ export default function Parametres() {
     if (!fichier) return;
     try {
       await importerBase(new Uint8Array(await fichier.arrayBuffer()));
+      reinitialiserJetonInstallation();
       notifier("Base restaurée. Rechargez la page pour repartir de la sauvegarde.");
       await actualiser();
     } catch (erreur) {
