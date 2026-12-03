@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import ParametresGate from "../../components/pointage/ParametresGate";
@@ -14,6 +14,15 @@ import {
 } from "../../lib/empreinte";
 import { exporterPointagesXlsx } from "../../lib/export";
 import { reinitialiserJetonInstallation } from "../../lib/installation";
+import {
+  activerSauvegardeAuto,
+  configurerDossierSauvegarde,
+  copierSauvegardeMaintenant,
+  definirHeureSauvegarde,
+  lireEtatSauvegardeAuto,
+  surChangementSauvegardeAuto,
+  type EtatSauvegardeAuto,
+} from "../../lib/sauvegardeAuto";
 import { etatSynchronisation, synchroniserMaintenant } from "../../lib/sync";
 
 interface EmployeLigne {
@@ -60,6 +69,8 @@ export default function Parametres() {
   const [occupeSync, setOccupeSync] = useState(false);
   const [employeAReinitialiser, setEmployeAReinitialiser] = useState<EmployeLigne | null>(null);
   const [baseARestaurer, setBaseARestaurer] = useState<File | null>(null);
+  const [sauvegardeAuto, setSauvegardeAuto] = useState<EtatSauvegardeAuto | null>(null);
+  const [occupeSauvegardeAuto, setOccupeSauvegardeAuto] = useState(false);
   const champBase = useRef<HTMLInputElement>(null);
 
   function notifier(texte: string) {
@@ -109,6 +120,16 @@ export default function Parametres() {
     if (!autorise) return;
     actualiser().catch(erreur => toast.erreur(String(erreur)));
   }, [autorise, toast]);
+
+  const actualiserSauvegarde = useCallback(async () => {
+    setSauvegardeAuto(await lireEtatSauvegardeAuto());
+  }, []);
+
+  useEffect(() => {
+    if (!autorise) return;
+    void actualiserSauvegarde();
+    return surChangementSauvegardeAuto(() => void actualiserSauvegarde());
+  }, [autorise, actualiserSauvegarde]);
 
   function enregistrerAgent() {
     try {
@@ -176,6 +197,53 @@ export default function Parametres() {
       notifier("Sauvegarde de presence-local.db téléchargée.");
     } catch (erreur) {
       toast.erreur(`Sauvegarde impossible : ${String(erreur)}`);
+    }
+  }
+
+  async function choisirDossierSauvegarde() {
+    setOccupeSauvegardeAuto(true);
+    try {
+      setSauvegardeAuto(await configurerDossierSauvegarde());
+      notifier("Dossier de copie automatique enregistré sur ce poste.");
+    } catch (erreur) {
+      toast.erreur(String(erreur));
+    } finally {
+      setOccupeSauvegardeAuto(false);
+    }
+  }
+
+  async function changerHeureSauvegarde(heure: string) {
+    try {
+      setSauvegardeAuto(await definirHeureSauvegarde(heure));
+    } catch (erreur) {
+      toast.erreur(String(erreur));
+    }
+  }
+
+  async function basculerSauvegardeAuto() {
+    if (!sauvegardeAuto) return;
+    setOccupeSauvegardeAuto(true);
+    try {
+      const etat = await activerSauvegardeAuto(!sauvegardeAuto.actif);
+      setSauvegardeAuto(etat);
+      notifier(etat.actif ? "Copie automatique activée." : "Copie automatique désactivée.");
+    } catch (erreur) {
+      toast.erreur(String(erreur));
+    } finally {
+      setOccupeSauvegardeAuto(false);
+    }
+  }
+
+  async function testerCopieAuto() {
+    setOccupeSauvegardeAuto(true);
+    try {
+      const etat = await copierSauvegardeMaintenant();
+      setSauvegardeAuto(etat);
+      notifier(`Copie enregistrée : ${etat.dernierFichier ?? "dossier choisi"}.`);
+    } catch (erreur) {
+      toast.erreur(`Copie automatique impossible : ${String(erreur)}`);
+    } finally {
+      setOccupeSauvegardeAuto(false);
     }
   }
 
@@ -419,6 +487,108 @@ export default function Parametres() {
                 className="max-w-xs text-xs text-gray-600 dark:text-gray-300"
               />
             </div>
+          </section>
+
+          <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
+            <h2 className="font-semibold text-gray-900 dark:text-white">
+              Copie automatique de la base
+            </h2>
+            {!sauvegardeAuto ? (
+              <p className="mt-2 text-sm text-gray-500">Chargement de l'état…</p>
+            ) : !sauvegardeAuto.disponible ? (
+              <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                Ce navigateur ne permet pas d'écrire automatiquement dans un dossier du poste. Le
+                bouton « Télécharger la base » ci-dessus reste disponible.
+              </p>
+            ) : (
+              <>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  Chaque matin à {sauvegardeAuto.heure}, le poste copie{" "}
+                  <code>presence-local.db</code> dans le dossier choisi, puis conserve{" "}
+                  <code>presence-local-AAAA-MM-JJ.db</code> dans{" "}
+                  <code>RHConnect-Lite-Sauvegardes</code>. Le poste doit être allumé et RHConnect
+                  Lite ouvert ; une copie manquée est faite à la prochaine ouverture.
+                </p>
+                <dl className="mt-3 grid gap-2 text-sm text-gray-600 dark:text-gray-300 sm:grid-cols-2">
+                  <div>
+                    <dt className="font-medium">Dossier sur ce poste</dt>
+                    <dd className="break-all">{sauvegardeAuto.dossier ?? "Aucun dossier choisi"}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium">Emplacement affiché</dt>
+                    <dd className="break-all">{sauvegardeAuto.destination ?? "—"}</dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium">Dernière copie</dt>
+                    <dd>
+                      {sauvegardeAuto.derniereCopie
+                        ? new Date(sauvegardeAuto.derniereCopie).toLocaleString("fr-FR")
+                        : "jamais"}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="font-medium">Prochaine copie</dt>
+                    <dd>
+                      {sauvegardeAuto.prochaineCopie
+                        ? new Date(sauvegardeAuto.prochaineCopie).toLocaleString("fr-FR")
+                        : "copie automatique inactive"}
+                    </dd>
+                  </div>
+                </dl>
+                {sauvegardeAuto.dernierFichier && (
+                  <p className="mt-2 break-all text-xs text-gray-500 dark:text-gray-400">
+                    Dernier fichier : {sauvegardeAuto.dernierFichier}
+                  </p>
+                )}
+                {sauvegardeAuto.dernierEchec && (
+                  <p className="mt-2 rounded-lg bg-red-50 p-3 text-xs text-red-700 dark:bg-red-950 dark:text-red-300">
+                    Dernier échec : {sauvegardeAuto.dernierEchec}
+                  </p>
+                )}
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={choisirDossierSauvegarde}
+                    disabled={occupeSauvegardeAuto}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    {sauvegardeAuto.configure ? "Changer le dossier" : "Choisir le dossier"}
+                  </button>
+                  <label className="text-sm">
+                    <span className="mr-2 font-medium text-gray-700 dark:text-gray-200">
+                      Heure quotidienne
+                    </span>
+                    <input
+                      type="time"
+                      value={sauvegardeAuto.heure}
+                      onChange={evenement => void changerHeureSauvegarde(evenement.target.value)}
+                      className="rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={basculerSauvegardeAuto}
+                    disabled={!sauvegardeAuto.configure || occupeSauvegardeAuto}
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200 disabled:opacity-50"
+                  >
+                    {sauvegardeAuto.actif ? "Désactiver" : "Activer"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={testerCopieAuto}
+                    disabled={!sauvegardeAuto.configure || occupeSauvegardeAuto}
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200 disabled:opacity-50"
+                  >
+                    Tester la copie maintenant
+                  </button>
+                </div>
+                <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                  Le navigateur ne communique pas le chemin absolu du dossier : il affiche seulement
+                  son nom. Autorisez l'écriture lors du choix ; si l'autorisation est perdue,
+                  choisissez à nouveau le dossier.
+                </p>
+              </>
+            )}
           </section>
 
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">

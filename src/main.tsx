@@ -8,6 +8,7 @@ import ToastProvider from "./components/common/ToastProvider.tsx";
 import { AppWrapper } from "./components/common/PageMeta.tsx";
 import { SessionProvider } from "./context/SessionContext.tsx";
 import { ThemeProvider } from "./context/ThemeContext.tsx";
+import { demarrerSauvegardeAuto } from "./lib/sauvegardeAuto.ts";
 
 /**
  * Demande un stockage persistant : sans cela, Chrome peut évincer la base OPFS
@@ -23,6 +24,7 @@ function demanderStockagePersistant() {
 }
 
 demanderStockagePersistant();
+demarrerSauvegardeAuto();
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {

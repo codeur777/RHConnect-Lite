@@ -33,6 +33,19 @@ configuration ? »**, y compris lorsque le poste est déjà configuré :
    fonctionnalités. En cas d'échec, le poste reste en
    `restauration_en_attente` : il ne peut pas être utilisé avant un test réussi.
 
+Une copie locale peut aussi être programmée dans **Paramètres → Copie
+automatique de la base** : choisir un dossier une seule fois, puis le poste écrit
+chaque matin (06:00 par défaut, heure modifiable) un fichier
+`presence-local-AAAA-MM-JJ.db` dans `RHConnect-Lite-Sauvegardes`. La section
+Paramètres indique le dossier choisi, la dernière copie et la prochaine copie.
+Le bouton manuel « Télécharger la base » reste inchangé.
+
+Limite : l'écriture automatique dans un dossier exige Chrome/Edge et une
+autorisation donnée une fois lors du choix du dossier ; elle fonctionne lorsque
+RHConnect Lite est ouvert, avec rattrapage à la prochaine ouverture si le poste
+était éteint. Le navigateur ne révèle pas le chemin absolu du dossier, seulement
+son nom.
+
 Tant que le test n'est pas validé, la base d'avant l'import est conservée en
 mémoire par le worker SQLite et peut être remise en place en abandonnant
 l'opération. Un rechargement du navigateur perd cette sauvegarde temporaire :

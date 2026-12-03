@@ -227,6 +227,8 @@ Le SDK fabricant n'est pas fourni : déposer son module et renseigner `RHCL_FING
 Changer de domaine rend la base OPFS existante inaccessible. Avant toute migration :
 
 1. ⚙️ → `⬇️ Télécharger la base` → conserver `presence-local-*.db` hors du poste ;
+   la copie automatique quotidienne peut aussi être activée dans
+   `⚙️ → Copie automatique de la base` ;
 2. installer la PWA sur la nouvelle origine ;
 3. ⚙️ → `Choisir un fichier` → restaurer ;
 4. recharger la page, vérifier employés + pointages + licence.

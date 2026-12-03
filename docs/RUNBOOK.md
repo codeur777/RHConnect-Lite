@@ -112,6 +112,8 @@ $rep.Headers['Cache-Control']   # no-store
 
 **Préventif** : ⚙️ → `⬇️ Télécharger la base` puis archiver `presence-local-AAAA-MM-JJ.db` hors du poste. Il contient licence, comptes, biométrie chiffrée et pointages.
 
+**Automatique** : ⚙️ → `Copie automatique de la base` → choisir le dossier du poste. Une copie datée est écrite chaque matin (06:00 par défaut) dans `RHConnect-Lite-Sauvegardes`, si RHConnect Lite est ouvert ; une copie manquée est rattrapée à la prochaine ouverture. La section affiche le dossier et la dernière copie. Le bouton manuel reste disponible.
+
 **Restauration** : ⚙️ → `Choisir un fichier` → confirmer → recharger la page. Vérifier employés, pointages, licence.
 
 Côté serveur, sauvegarder ensemble :
