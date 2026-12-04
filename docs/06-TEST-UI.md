@@ -321,7 +321,8 @@ Get-ChildItem -Recurse -Path src -Include *.ts,*.tsx | Select-String -Pattern "w
 - Après une écriture réelle : journal A:H (Horodatage, Poste, Type, Méthode, Identité, Statut,
   ID, Synchronisé le) **et** onglet `Synthèse` (Date, Employé, Département, Arrivée, Début Pause,
   Fin Pause, Départ, Statut, Retard Arrivée, Retard Pause, Pause Courte, Départ Anticipé,
-  Total Retard, Heures travaillées, Matricule, Méthodes). Une seule ligne par employé et par jour ;
+  Total Retard, Heures travaillées, Matricule, Méthodes). La ligne d'en-tête de `Sheet1` est
+  verte et celle de `Synthèse` bleue, toutes deux en gras. Une seule ligne par employé et par jour ;
   les colonnes Statut et retards sont en rouge dès que le total est supérieur à zéro.
 
 ### Diagnostic sans impasse

@@ -260,32 +260,55 @@ async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
   const enteteComplet = COLONNES.every(
     (colonne, index) => String(premiere[index] ?? "").trim() === colonne,
   );
-  if (enteteComplet) return;
 
-  const enteteConnu = String(premiere[0] ?? "").trim() === COLONNES[0];
-  const contientDonnees = premiere.some(valeur => String(valeur ?? "").trim() !== "");
-  if (!enteteConnu && contientDonnees) {
-    await googleFetch(client, {
-      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
-      method: "POST",
-      data: {
-        requests: [
-          {
-            insertDimension: {
-              range: { sheetId, dimension: "ROWS", startIndex: 0, endIndex: 1 },
-              inheritFromBefore: false,
+  if (!enteteComplet) {
+    const enteteConnu = String(premiere[0] ?? "").trim() === COLONNES[0];
+    const contientDonnees = premiere.some(valeur => String(valeur ?? "").trim() !== "");
+    if (!enteteConnu && contientDonnees) {
+      await googleFetch(client, {
+        url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+        method: "POST",
+        data: {
+          requests: [
+            {
+              insertDimension: {
+                range: { sheetId, dimension: "ROWS", startIndex: 0, endIndex: 1 },
+                inheritFromBefore: false,
+              },
             },
-          },
-        ],
-      },
+          ],
+        },
+      });
+    }
+
+    await googleFetch(client, {
+      url: `${urlOnglet(spreadsheetId, sheetName)}!A1:H1`,
+      method: "PUT",
+      params: { valueInputOption: "RAW" },
+      data: { values: [COLONNES] },
     });
   }
 
+  /* Couleur verte lisible sur la ligne d'en-tête Sheet1 (appliquée à chaque passage). */
   await googleFetch(client, {
-    url: `${urlOnglet(spreadsheetId, sheetName)}!A1:H1`,
-    method: "PUT",
-    params: { valueInputOption: "RAW" },
-    data: { values: [COLONNES] },
+    url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+    method: "POST",
+    data: {
+      requests: [
+        {
+          repeatCell: {
+            range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNES.length },
+            cell: {
+              userEnteredFormat: {
+                backgroundColor: { red: 0.773, green: 0.878, blue: 0.706 },
+                textFormat: { bold: true, foregroundColor: { red: 0.11, green: 0.31, blue: 0.11 } },
+              },
+            },
+            fields: "userEnteredFormat(backgroundColor,textFormat)",
+          },
+        },
+      ],
+    },
   });
 }
 

@@ -66,7 +66,7 @@ Toute valeur commençant par `=`, `+`, `-` ou `@` est préfixée d'une apostroph
 
 ### Onglet « Synthèse » (lecture quotidienne)
 
-En plus du journal A:H, le serveur crée et alimente un second onglet nommé **`Synthèse`** (une ligne par employé et par jour). Il n'est pas nécessaire de le créer à la main.
+En plus du journal A:H, le serveur crée et alimente un second onglet nommé **`Synthèse`** (une ligne par employé et par jour). Il n'est pas nécessaire de le créer à la main. La ligne d'en-tête de `Sheet1` est mise en vert lisible et celle de `Synthèse` en bleu, en gras dans les deux cas.
 
 | Colonne | En-tête | Contenu |
 |---|---|---|
