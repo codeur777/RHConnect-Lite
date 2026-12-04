@@ -54,7 +54,7 @@ attribuée** : le client perdrait l'accès à son classeur.
 | A | `Horodatage` | ISO 8601 UTC du pointage |
 | B | `Poste` | libellé du poste de l'employé |
 | C | `Type` | `arrivee`, `pause`, `reprise`, `depart` |
-| D | `Méthode` | `visage`, `empreinte` |
+| D | `Méthode` | `visage`, `empreinte`, `badge` |
 | E | `Identité` | `matricule — prénom nom — poste` |
 | F | `Statut` | **`present`**, **`en_pause`**, **`absent`** (statut métier) |
 | G | `ID` | UUID du pointage, clé de déduplication |
@@ -89,6 +89,15 @@ En plus du journal A:H, le serveur crée et alimente un second onglet nommé **`
 
 Les colonnes H, I, J, K, L et M d'une ligne en retard reçoivent un **fond rouge** et un texte rouge gras. Les lignes existantes sont mises à jour (pas de doublon) ; clé de correspondance : `Date + Matricule`. Un ancien onglet à 11 colonnes est migré automatiquement à la première écriture.
 
+### Pointages badge « à valider » (fond orange)
+
+Un pointage effectué avec le badge seul (`méthode = badge`) est **toujours** accompagné d'une photo de passage capturée sur le poste. La ligne A:H est écrite immédiatement avec un **fond orange**, mais elle n'alimente pas l'onglet `Synthèse` tant que l'Administrateur n'a pas tranché :
+
+- `valider` (`POST /api/pointages/valider` avec `action: "valider"`) : la ligne reprend sa couleur normale, le pointage est ajouté à `Synthèse`, et la capture photo locale est supprimée ;
+- `rejeter` (`action: "rejeter"`) : la ligne est supprimée du classeur et le pointage local est effacé (capture incluse), avec une trace dans le journal.
+
+La ligne est retrouvée par son **ID en colonne G**, jamais par un numéro de ligne mémorisé : un tri ou une suppression ne peut donc pas toucher le pointage d'un autre employé. La validation n'est possible qu'après une synchronisation réelle (`statut_sync = sync`) ; sinon la route répond `409 pointage_non_synchronise`. Les photos ne quittent jamais le poste : seule la ligne de pointage est écrite dans Google Sheets.
+
 ---
 
 ## 4. Endpoints utiles
@@ -103,6 +112,7 @@ Sauf `/api/sante` et `/api/config/public`, toutes les routes exigent l'en-tête
 | `POST /api/sheets/test` | test d'écriture + enregistrement du classeur de cette installation |
 | `GET /api/sheets/connexion` | ping sans écriture de ligne |
 | `POST /api/pointages` | écriture par lot (max 100), déduplication par ID |
+| `POST /api/pointages/valider` | décision Admin d'un pointage badge : `valider` ou `rejeter` |
 | `GET /api/client/export` | lignes A:H de cette installation seulement |
 
 Exemple de lot (avec l'en-tête `X-RHConnect-Installation` du poste) :
@@ -117,6 +127,7 @@ Exemple de lot (avec l'en-tête `X-RHConnect-Installation` du poste) :
       "methode": "visage",
       "identite": "RHCL-2026-4F3A9C21D8E0 — Claire Martin — Production",
       "statut": "present",
+      "statut_validation": "aucun",
       "date_max_vue": "2026-11-26T22:58:11.370Z"
     }
   ]
@@ -138,6 +149,30 @@ Réponse (extrait) :
 ```
 
 `mode` vaut `google` en production, `test-local` uniquement si `RHCL_SHEETS_TEST=1`. Dans ce dernier cas, `POST /api/pointages` répond **503 `mode_test_local`** : aucun ID n'est enregistré comme déjà synchronisé, aucun pointage n'est marqué « synchronisé » côté poste, et le compteur anti-triche n'est pas rafraîchi.
+
+Exemple de décision Admin sur un pointage badge déjà synchronisé :
+
+```json
+{
+  "action": "valider",
+  "pointage": {
+    "id": "4598af46-f96d-45e3-bc49-e7a1c48e67c8",
+    "horodatage": "2026-11-26T22:58:28.202Z",
+    "type": "arrivee",
+    "methode": "badge",
+    "identite": "RHCL-2026-4F3A9C21D8E0 — Claire Martin — Production",
+    "statut": "present",
+    "date_local": "2026-11-26",
+    "heure_locale": "22:58",
+    "matricule": "RHCL-2026-4F3A9C21D8E0",
+    "employe": "Claire Martin",
+    "poste": "Production",
+    "retard_minutes": 0
+  }
+}
+```
+
+La réponse contient `mode`, `ligne` (numéro retrouvé par l'ID en colonne G) et le résultat de l'écriture `Synthèse`. En cas de rejet, la ligne Sheet et le pointage serveur sont supprimés.
 
 ---
 

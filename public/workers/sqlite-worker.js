@@ -10,7 +10,7 @@
 import sqlite3InitModule from "/vendor/sqlite/sqlite3.mjs";
 
 const NOM_BASE = "/presence-local.db";
-const SCHEMA_VERSION = "6";
+const SCHEMA_VERSION = "7";
 
 let sqlite3 = null;
 let poolUtil = null;
@@ -55,6 +55,7 @@ const SCHEMA = `
     prenom              TEXT NOT NULL DEFAULT '',
     matricule           TEXT UNIQUE,
     email               TEXT NOT NULL UNIQUE,
+    photo               TEXT,
     pass_hash           TEXT NOT NULL,
     sel                 TEXT NOT NULL,
     role                TEXT NOT NULL CHECK (role IN ('admin', 'employe')),
@@ -106,6 +107,9 @@ const SCHEMA = `
     date_max_vue  TEXT NOT NULL,
     statut_sync   TEXT NOT NULL DEFAULT 'en_attente'
                   CHECK (statut_sync IN ('en_attente', 'sync', 'erreur')),
+    statut_validation TEXT NOT NULL DEFAULT 'aucun'
+                  CHECK (statut_validation IN ('aucun', 'a_valider', 'valide', 'rejete')),
+    photo_capture TEXT,
     sheet_ligne_id TEXT,
     cree_le       TEXT NOT NULL
   );
@@ -197,6 +201,21 @@ function migrer() {
         `ALTER TABLE postes ADD COLUMN ${colonne} TEXT NOT NULL DEFAULT '${valeur}'`,
       );
     }
+  }
+
+  /* Photo de référence de l'employé et validation photo des pointages badge. */
+  const colonnesUtilisateurs = db.selectObjects("PRAGMA table_info(utilisateurs)").map(ligne => ligne.name);
+  if (!colonnesUtilisateurs.includes("photo")) {
+    db.exec("ALTER TABLE utilisateurs ADD COLUMN photo TEXT");
+  }
+  const colonnesPointages = db.selectObjects("PRAGMA table_info(pointages)").map(ligne => ligne.name);
+  if (!colonnesPointages.includes("statut_validation")) {
+    db.exec(
+      "ALTER TABLE pointages ADD COLUMN statut_validation TEXT NOT NULL DEFAULT 'aucun'",
+    );
+  }
+  if (!colonnesPointages.includes("photo_capture")) {
+    db.exec("ALTER TABLE pointages ADD COLUMN photo_capture TEXT");
   }
 
   /* Matricule automatique : attribution aux comptes existants et correction des pointages déjà écrits. */

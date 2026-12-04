@@ -23,6 +23,7 @@ import {
   listerPointagesRecus,
   marquerConnexionInstallation,
   revendiquerConfigurationLegacee,
+  supprimerPointageRecu,
 } from "./store.js";
 import {
   COLONNES,
@@ -33,6 +34,7 @@ import {
   modeTestLocal,
   sansFormule,
   testerClasseur,
+  traiterValidation,
 } from "./sheets.js";
 
 const PORT = Number(process.env.PORT || 8787);
@@ -60,6 +62,8 @@ const FORMAT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /** Statuts métier autorisés dans la colonne F du Sheet. */
 const STATUTS_POINTAGE = new Set(["present", "en_pause", "absent"]);
+/** Décisions Admin possibles sur un pointage « à valider ». */
+const ACTIONS_VALIDATION = new Set(["valider", "rejeter"]);
 
 function antiForceBrute(requete, reponse, suivant) {
   /* Le jeton d'installation identifie le poste : chaque client a son propre
@@ -266,6 +270,11 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         employe: String(pointage.employe || ""),
         poste: String(pointage.poste || ""),
         retard_minutes: Number.isFinite(retard) ? retard : 0,
+        statut_validation: ["a_valider", "valide", "rejete"].includes(
+          String(pointage.statut_validation || ""),
+        )
+          ? pointage.statut_validation
+          : "aucun",
       });
     }
   }
@@ -322,6 +331,9 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         lignes,
         ids: aEcrire.map(pointage => pointage.id),
         pointages: aEcrire,
+        idsAValider: aEcrire
+          .filter(pointage => pointage.statut_validation === "a_valider")
+          .map(pointage => pointage.id),
       });
       const numeros = new Map((resultat.lignes || []).map(ligne => [ligne.id, ligne.ligne]));
       enregistrerPointagesRecus(
@@ -372,6 +384,108 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
     });
   } finally {
     for (const pointage of aEcrire) pointagesEnCours.delete(pointage.id);
+  }
+});
+
+/**
+ * Décision Admin sur un pointage badge déjà synchronisé.
+ * `valider` normalise la ligne et alimente la Synthèse ; `rejeter` supprime la
+ * ligne Sheet et le pointage côté serveur. Seule l'installation propriétaire
+ * du pointage peut agir.
+ */
+app.post("/api/pointages/valider", antiForceBrute, async (requete, reponse) => {
+  const installation = installationDepuisRequete(requete, reponse);
+  if (!installation) return;
+
+  const action = String(requete.body?.action || "");
+  const pointage = requete.body?.pointage;
+  if (!ACTIONS_VALIDATION.has(action)) {
+    reponse.status(400).json({
+      erreur: "action_invalide",
+      detail: "Action attendue : valider ou rejeter.",
+    });
+    return;
+  }
+  if (
+    !pointage ||
+    typeof pointage.id !== "string" ||
+    !FORMAT_ID.test(pointage.id) ||
+    typeof pointage.type !== "string" ||
+    !["arrivee", "pause", "reprise", "depart"].includes(pointage.type)
+  ) {
+    reponse.status(400).json({ erreur: "pointage_invalide" });
+    return;
+  }
+
+  /* La validation n'est possible qu'après une écriture réelle dans le classeur. */
+  const deja = idsDejaSynchronises([pointage.id], installation.jeton_hash);
+  if (!deja.has(pointage.id)) {
+    reponse.status(409).json({
+      erreur: "pointage_non_synchronise",
+      detail:
+        "Ce pointage n'est pas encore écrit dans le classeur : attendez la synchronisation avant de le valider.",
+    });
+    return;
+  }
+
+  const horodatage = String(pointage.horodatage || "");
+  const dateLocale = /^\d{4}-\d{2}-\d{2}$/.test(String(pointage.date_local || ""))
+    ? pointage.date_local
+    : horodatage.slice(0, 10);
+  const heureLocale = /^\d{2}:\d{2}$/.test(String(pointage.heure_locale || ""))
+    ? pointage.heure_locale
+    : horodatage.slice(11, 16);
+  const retard = Number(pointage.retard_minutes);
+  const propre = {
+    id: pointage.id,
+    horodatage,
+    type: pointage.type,
+    methode: ["visage", "empreinte", "badge"].includes(pointage.methode)
+      ? pointage.methode
+      : "badge",
+    identite: String(pointage.identite || "").slice(0, 300),
+    statut: STATUTS_POINTAGE.has(pointage.statut) ? pointage.statut : "",
+    date_local: dateLocale,
+    heure_locale: heureLocale,
+    matricule: String(pointage.matricule || "").slice(0, 80),
+    employe: String(pointage.employe || "").slice(0, 200),
+    poste: String(pointage.poste || "").slice(0, 120),
+    retard_minutes: Number.isFinite(retard) && retard >= 0 && retard <= 1440 ? retard : 0,
+  };
+
+  try {
+    const resultat = await traiterValidation({
+      spreadsheetId: installation.spreadsheet_id,
+      sheetName: installation.sheet_name,
+      id: pointage.id,
+      action,
+      pointage: propre,
+    });
+    if (action === "rejeter") supprimerPointageRecu(pointage.id, installation.jeton_hash);
+    journaliser(
+      action === "valider" ? "pointage_valide_api" : "pointage_rejete_api",
+      pointage.id,
+      `${installation.sheet_name} · ligne=${resultat.ligne || "introuvable"}`,
+    );
+    reponse.json({
+      ok: true,
+      mode: resultat.mode,
+      ligne: resultat.ligne,
+      synthese: resultat.synthese || null,
+    });
+  } catch (erreur) {
+    if (modeTestLocal()) {
+      reponse.status(503).json({
+        erreur: "validation_refusee_test_local",
+        detail: String(erreur.message || erreur),
+      });
+      return;
+    }
+    journaliser("validation_pointage_echec", pointage.id, String(erreur.message || erreur));
+    reponse.status(502).json({
+      erreur: "validation_impossible",
+      detail: String(erreur.message || erreur),
+    });
   }
 });
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import ValidationPointageDialog from "../../components/common/ValidationPointageDialog";
 import { useToast } from "../../context/toast";
 import { DownloadIcon } from "../../icons";
 import { listerPointages, type Pointage } from "../../lib/employes";
@@ -16,6 +17,7 @@ export default function Pointages() {
   const toast = useToast();
   const [pointages, setPointages] = useState<Pointage[]>([]);
   const [occupe, setOccupe] = useState(false);
+  const [pointageAValider, setPointageAValider] = useState<Pointage | null>(null);
 
   const actualiser = useCallback(() => {
     listerPointages()
@@ -52,13 +54,23 @@ export default function Pointages() {
     }
   }
 
+  const nombreAValider = pointages.filter(
+    pointage => pointage.statut_validation === "a_valider",
+  ).length;
+
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Pointages locaux</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Les 100 derniers pointages enregistrés sur ce poste, y compris hors ligne.
+            Les 100 derniers pointages enregistrés sur ce poste, y compris hors ligne, et tous les
+            pointages badge à valider.
+            {nombreAValider > 0 && (
+              <span className="ml-1 font-semibold text-amber-600 dark:text-amber-400">
+                {nombreAValider} pointage(s) badge à valider.
+              </span>
+            )}
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
@@ -91,6 +103,7 @@ export default function Pointages() {
               <th className="px-5 py-3">Type</th>
               <th className="px-5 py-3">Méthode</th>
               <th className="px-5 py-3">Identité</th>
+              <th className="px-5 py-3">Validation</th>
               <th className="px-5 py-3">Synchronisation</th>
               <th className="px-5 py-3">Ligne Sheet</th>
               <th className="px-5 py-3">ID</th>
@@ -106,6 +119,28 @@ export default function Pointages() {
                 <td className="px-5 py-3">{pointage.type}</td>
                 <td className="px-5 py-3">{pointage.methode}</td>
                 <td className="px-5 py-3">{pointage.identite || "—"}</td>
+                <td className="px-5 py-3">
+                  {pointage.statut_validation === "a_valider" ? (
+                    <div className="flex flex-col items-start gap-2">
+                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                        À valider
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPointageAValider(pointage)}
+                        className="text-xs text-brand-600 hover:underline dark:text-brand-400"
+                      >
+                        Comparer les photos
+                      </button>
+                    </div>
+                  ) : pointage.statut_validation === "valide" ? (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                      Validé
+                    </span>
+                  ) : (
+                    <span className="text-gray-400">—</span>
+                  )}
+                </td>
                 <td className="px-5 py-3">
                   <span
                     className={
@@ -131,7 +166,7 @@ export default function Pointages() {
             ))}
             {!pointages.length && (
               <tr>
-                <td colSpan={8} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={9} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
                   Aucun pointage enregistré pour le moment.
                 </td>
               </tr>
@@ -139,6 +174,15 @@ export default function Pointages() {
           </tbody>
         </table>
       </section>
+
+      <ValidationPointageDialog
+        pointage={pointageAValider}
+        onFermer={() => setPointageAValider(null)}
+        onTermine={message => {
+          toast.succes(message);
+          actualiser();
+        }}
+      />
     </div>
   );
 }

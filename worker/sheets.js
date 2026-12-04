@@ -34,6 +34,11 @@ const AUDIENCE = "https://oauth2.googleapis.com/token";
 const API_SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 const FORM_GOOGLE = "application/x-www-form-urlencoded";
 
+/** Fond orange des pointages badge en attente de validation Admin. */
+const COULEUR_A_VALIDER = { red: 1, green: 0.753, blue: 0 };
+/** Fond initial : blanc, appliqué après validation d'un pointage. */
+const COULEUR_NORMALE = { red: 1, green: 1, blue: 1 };
+
 export function modeTestLocal(env) {
   return String(env?.RHCL_SHEETS_TEST || "") === "1";
 }
@@ -549,14 +554,118 @@ async function ecrireSynthese(env, client, spreadsheetId, pointages) {
   return { ok: true, lignes: modifiees.size, en_retard: enRetard };
 }
 
+/** Retrouve la ligne d'un pointage par son ID (colonne G), même si elle a bougé. */
+async function trouverLigneParId(client, spreadsheetId, sheetName, id) {
+  const reponse = await googleFetch(client, {
+    url: `${urlOnglet(spreadsheetId, sheetName)}!G:G`,
+  });
+  const valeurs = reponse.data?.values || [];
+  for (let index = 0; index < valeurs.length; index += 1) {
+    if (String(valeurs[index]?.[0] || "").trim() === id) return index + 1;
+  }
+  return null;
+}
+
+/** Applique une couleur de fond à une ligne complète A:H. */
+async function colorerLigne(client, spreadsheetId, sheetId, numero, couleur) {
+  await googleFetch(client, {
+    url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+    method: "POST",
+    data: {
+      requests: [
+        {
+          repeatCell: {
+            range: {
+              sheetId,
+              startRowIndex: numero - 1,
+              endRowIndex: numero,
+              startColumnIndex: 0,
+              endColumnIndex: COLONNES.length,
+            },
+            cell: { userEnteredFormat: { backgroundColor: couleur } },
+            fields: "userEnteredFormat.backgroundColor",
+          },
+        },
+      ],
+    },
+  });
+}
+
+/** Supprime une ligne ; les lignes suivantes remontent automatiquement. */
+async function supprimerLigne(client, spreadsheetId, sheetId, numero) {
+  await googleFetch(client, {
+    url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+    method: "POST",
+    data: {
+      requests: [
+        {
+          deleteDimension: {
+            range: { sheetId, dimension: "ROWS", startIndex: numero - 1, endIndex: numero },
+          },
+        },
+      ],
+    },
+  });
+}
+
+/**
+ * Décision Admin sur un pointage « à valider » déjà écrit dans le classeur.
+ * La ligne est retrouvée par son ID : un décalage de lignes ne peut pas
+ * toucher le pointage d'un autre employé.
+ */
+export async function traiterValidation(
+  env,
+  { spreadsheetId, sheetName, id, action, pointage },
+) {
+  if (modeTestLocal(env)) {
+    await journaliser(env, "validation_refusee_test_local", id, action);
+    throw new Error(
+      "Mode test local actif : aucune ligne n'est écrite dans Google Sheets, la validation est impossible.",
+    );
+  }
+
+  const { client } = await obtenirClient(env, spreadsheetId);
+  const sheetId = await obtenirOnglet(client, spreadsheetId, sheetName);
+  const numero = await trouverLigneParId(client, spreadsheetId, sheetName, id);
+
+  if (action === "rejeter") {
+    if (numero) await supprimerLigne(client, spreadsheetId, sheetId, numero);
+    await journaliser(
+      env,
+      "pointage_rejete_sheet",
+      id,
+      `${sheetName} · ligne=${numero || "introuvable"} · capture supprimée`,
+    );
+    return { ok: true, mode: "google", ligne: numero };
+  }
+
+  let synthese;
+  if (numero) await colorerLigne(client, spreadsheetId, sheetId, numero, COULEUR_NORMALE);
+  try {
+    synthese = await ecrireSynthese(env, client, spreadsheetId, pointage ? [pointage] : []);
+  } catch (erreur) {
+    synthese = { ok: false, message: String(erreur.message || erreur) };
+    await journaliser(env, "synthese_echec", spreadsheetId, `${NOM_SYNTHESE} · ${synthese.message}`);
+  }
+  await journaliser(
+    env,
+    "pointage_valide_sheet",
+    id,
+    `${sheetName} · ligne=${numero || "introuvable"} · synthese=${synthese.ok ? "ok" : "échec"}`,
+  );
+  return { ok: true, mode: "google", ligne: numero, synthese };
+}
+
 /**
  * Écriture réelle des pointages. `ids` permet de renvoyer la ligne Sheets
  * attribuée à chaque pointage (colonne ID de la ligne A:H). `pointages`
  * contient les données structurées nécessaires à l'onglet Synthèse.
+ * `idsAValider` : lignes badge colorées en orange et exclues de la Synthèse
+ * jusqu'à la décision de l'Administrateur.
  */
 export async function ecrireLignes(
   env,
-  { spreadsheetId, sheetName, lignes, ids = [], pointages = [] },
+  { spreadsheetId, sheetName, lignes, ids = [], pointages = [], idsAValider = [] },
 ) {
   if (!lignes.length) {
     return {
@@ -598,9 +707,41 @@ export async function ecrireLignes(
   if (!correspondance) throw new Error("Impossible de localiser les lignes écrites dans le classeur.");
   const premiere = Number(correspondance[1]);
 
+  const numeros = new Map(ids.map((id, index) => [id, premiere + index]));
+  const aValider = new Set(idsAValider);
+  const colorations = [];
+  for (const id of aValider) {
+    const numero = numeros.get(id);
+    if (!numero) continue;
+    colorations.push({
+      repeatCell: {
+        range: {
+          sheetId,
+          startRowIndex: numero - 1,
+          endRowIndex: numero,
+          startColumnIndex: 0,
+          endColumnIndex: COLONNES.length,
+        },
+        cell: { userEnteredFormat: { backgroundColor: COULEUR_A_VALIDER } },
+        fields: "userEnteredFormat.backgroundColor",
+      },
+    });
+  }
+  if (colorations.length) {
+    await googleFetch(client, {
+      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+      method: "POST",
+      data: { requests: colorations },
+    });
+  }
+
+  /* Les pointages « à valider » ne doivent pas alimenter la Synthèse avant
+     la décision de l'Administrateur. */
+  const pointagesSynthese = pointages.filter(pointage => !aValider.has(pointage.id));
+
   let synthese;
   try {
-    synthese = await ecrireSynthese(env, client, spreadsheetId, pointages);
+    synthese = await ecrireSynthese(env, client, spreadsheetId, pointagesSynthese);
   } catch (erreur) {
     synthese = { ok: false, message: String(erreur.message || erreur) };
     await journaliser(

@@ -354,6 +354,18 @@ export function enregistrerPointagesRecus(lignes, jetonHash) {
   }
 }
 
+/**
+ * Supprime du registre un pointage synchronisé de cette installation (rejet
+ * Admin). La ligne Google Sheet est supprimée séparément par `traiterValidation`.
+ */
+export function supprimerPointageRecu(id, jetonHash) {
+  db.prepare("DELETE FROM pointages_sync WHERE id = ? AND installation_hash = ?").run(id, jetonHash);
+  db.prepare("DELETE FROM evenements_sync WHERE id = ? AND installation_hash = ?").run(
+    id,
+    jetonHash,
+  );
+}
+
 /** Lignes A:H de cette installation seulement. */
 export function listerPointagesRecus(jetonHash, limite = 5000) {
   return db

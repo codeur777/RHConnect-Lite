@@ -24,6 +24,7 @@ import {
   listerPointagesRecus,
   marquerConnexionInstallation,
   revendiquerConfigurationLegacee,
+  supprimerPointageRecu,
 } from "./db.js";
 import {
   compteServiceParDefaut,
@@ -31,6 +32,7 @@ import {
   ecrireLignes,
   modeTestLocal,
   testerClasseur,
+  traiterValidation,
 } from "./sheets.js";
 
 const EN_TETE_JETON = "x-rhconnect-installation";
@@ -41,6 +43,8 @@ const FORMAT_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 /** Statuts métier autorisés dans la colonne F du Sheet. */
 const STATUTS_POINTAGE = new Set(["present", "en_pause", "absent"]);
+/** Décisions Admin possibles sur un pointage « à valider ». */
+const ACTIONS_VALIDATION = new Set(["valider", "rejeter"]);
 
 /** IDs en cours d'écriture : évite deux écritures concurrentes du même pointage. */
 const pointagesEnCours = new Set();
@@ -282,6 +286,11 @@ async function routePointages(request, env) {
         employe: String(pointage.employe || ""),
         poste: String(pointage.poste || ""),
         retard_minutes: Number.isFinite(retard) ? retard : 0,
+        statut_validation: ["a_valider", "valide", "rejete"].includes(
+          String(pointage.statut_validation || ""),
+        )
+          ? pointage.statut_validation
+          : "aucun",
       });
     }
   }
@@ -339,6 +348,9 @@ async function routePointages(request, env) {
         lignes,
         ids: aEcrire.map(pointage => pointage.id),
         pointages: aEcrire,
+        idsAValider: aEcrire
+          .filter(pointage => pointage.statut_validation === "a_valider")
+          .map(pointage => pointage.id),
       });
       const numeros = new Map((resultat.lignes || []).map(ligne => [ligne.id, ligne.ligne]));
       await enregistrerPointagesRecus(
@@ -401,6 +413,117 @@ async function routePointages(request, env) {
   }
 }
 
+/**
+ * Décision Admin sur un pointage badge déjà synchronisé.
+ * `valider` normalise la ligne et alimente la Synthèse ; `rejeter` supprime la
+ * ligne Sheet et le pointage côté serveur. Seule l'installation propriétaire
+ * du pointage peut agir.
+ */
+async function routeValidationPointage(request, env) {
+  if (await limiteDepassee(request, env)) {
+    return json({ erreur: "trop_de_tentatives", retry_after: 60 }, 429);
+  }
+  const resolution = await installationDepuisRequete(request, env);
+  if (resolution.reponse) return resolution.reponse;
+  const installation = resolution.installation;
+
+  const body = await lireCorps(request);
+  const action = String(body?.action || "");
+  const pointage = body?.pointage;
+  if (!ACTIONS_VALIDATION.has(action)) {
+    return json({ erreur: "action_invalide", detail: "Action attendue : valider ou rejeter." }, 400);
+  }
+  if (
+    !pointage ||
+    typeof pointage.id !== "string" ||
+    !FORMAT_ID.test(pointage.id) ||
+    typeof pointage.type !== "string" ||
+    !["arrivee", "pause", "reprise", "depart"].includes(pointage.type)
+  ) {
+    return json({ erreur: "pointage_invalide" }, 400);
+  }
+
+  /* La validation n'est possible qu'après une écriture réelle dans le classeur. */
+  const deja = await idsDejaSynchronises(env, [pointage.id], installation.jeton_hash);
+  if (!deja.has(pointage.id)) {
+    return json(
+      {
+        erreur: "pointage_non_synchronise",
+        detail:
+          "Ce pointage n'est pas encore écrit dans le classeur : attendez la synchronisation avant de le valider.",
+      },
+      409,
+    );
+  }
+
+  const horodatage = String(pointage.horodatage || "");
+  const dateLocale = /^\d{4}-\d{2}-\d{2}$/.test(String(pointage.date_local || ""))
+    ? pointage.date_local
+    : horodatage.slice(0, 10);
+  const heureLocale = /^\d{2}:\d{2}$/.test(String(pointage.heure_locale || ""))
+    ? pointage.heure_locale
+    : horodatage.slice(11, 16);
+  const retard = Number(pointage.retard_minutes);
+  const propre = {
+    id: pointage.id,
+    horodatage,
+    type: pointage.type,
+    methode: ["visage", "empreinte", "badge"].includes(pointage.methode)
+      ? pointage.methode
+      : "badge",
+    identite: String(pointage.identite || "").slice(0, 300),
+    statut: STATUTS_POINTAGE.has(pointage.statut) ? pointage.statut : "",
+    date_local: dateLocale,
+    heure_locale: heureLocale,
+    matricule: String(pointage.matricule || "").slice(0, 80),
+    employe: String(pointage.employe || "").slice(0, 200),
+    poste: String(pointage.poste || "").slice(0, 120),
+    retard_minutes: Number.isFinite(retard) && retard >= 0 && retard <= 1440 ? retard : 0,
+  };
+
+  try {
+    const resultat = await traiterValidation(env, {
+      spreadsheetId: installation.spreadsheet_id,
+      sheetName: installation.sheet_name,
+      id: pointage.id,
+      action,
+      pointage: propre,
+    });
+    if (action === "rejeter") {
+      await supprimerPointageRecu(env, pointage.id, installation.jeton_hash);
+    }
+    await journaliser(
+      env,
+      action === "valider" ? "pointage_valide_api" : "pointage_rejete_api",
+      pointage.id,
+      `${installation.sheet_name} · ligne=${resultat.ligne || "introuvable"}`,
+    );
+    return json({
+      ok: true,
+      mode: resultat.mode,
+      ligne: resultat.ligne,
+      synthese: resultat.synthese || null,
+    });
+  } catch (erreur) {
+    if (modeTestLocal(env)) {
+      return json(
+        { erreur: "validation_refusee_test_local", detail: String(erreur.message || erreur) },
+        503,
+      );
+    }
+    await journaliser(
+      env,
+      "validation_pointage_echec",
+      pointage.id,
+      String(erreur.message || erreur),
+    );
+    return json(
+      { erreur: "validation_impossible", detail: String(erreur.message || erreur) },
+      502,
+    );
+  }
+}
+
 /** Export des lignes A:H de l'installation appelante uniquement. */
 async function routeExport(request, env) {
   if (await limiteDepassee(request, env)) {
@@ -437,6 +560,9 @@ async function routerApi(request, env, url) {
   }
   if (request.method === "POST" && url.pathname === "/api/pointages") {
     return routePointages(request, env);
+  }
+  if (request.method === "POST" && url.pathname === "/api/pointages/valider") {
+    return routeValidationPointage(request, env);
   }
   if (request.method === "GET" && url.pathname === "/api/client/export") {
     return routeExport(request, env);

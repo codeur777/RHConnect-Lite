@@ -57,7 +57,8 @@ export default function ListeEmployes() {
     const employe = employeEnEdition;
     if (!employe) return false;
     try {
-      await modifierEmploye(employe.id, valeurs);
+      const { photo, ...reste } = valeurs;
+      await modifierEmploye(employe.id, photo ? { ...reste, photo } : reste);
       await recharger();
       toast.succes(`Employé ${valeurs.prenom} ${valeurs.nom} mis à jour.`);
       setEmployeEnEdition(null);

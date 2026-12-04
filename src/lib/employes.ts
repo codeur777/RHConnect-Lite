@@ -3,6 +3,7 @@
 import { listerEtatsBiometries } from "./biometrie";
 import { empreinteSha256, genererMatricule, octetsAleatoiresBase64url } from "./crypto";
 import { journaliser, query, run, transaction } from "./db";
+import { estPhotoValide } from "./photo";
 
 /** Horaires applicables à un poste : utilisés pour détecter les retards. */
 export interface HorairesPoste {
@@ -33,6 +34,7 @@ export interface Employe {
   prenom: string;
   matricule: string | null;
   email: string;
+  photo: string | null;
   poste_id: string | null;
   poste_libelle: string | null;
   statut_biometrie: "non_enrole" | "enrole";
@@ -50,11 +52,17 @@ export interface Pointage {
   id: string;
   nom: string;
   prenom: string;
+  matricule: string | null;
+  poste_libelle: string | null;
+  heure_arrivee: string | null;
   type: string;
   detected_at: string;
   methode: string;
   identite: string;
   statut_sync: string;
+  statut_validation: "aucun" | "a_valider" | "valide" | "rejete";
+  photo_capture: string | null;
+  photo_employe: string | null;
   sheet_ligne_id: number | null;
   synced_at: string | null;
   tentatives: number;
@@ -66,6 +74,8 @@ export interface NouvelEmploye {
   prenom: string;
   email: string;
   posteId: string | null;
+  /** Photo de référence obligatoire (data URL JPEG/PNG compressée). */
+  photo: string;
 }
 
 export interface ResultatCreationEmploye {
@@ -245,7 +255,7 @@ export async function supprimerPoste(id: string): Promise<void> {
 
 export async function listerEmployes(): Promise<Employe[]> {
   const lignes = await query<Employe>(`
-    SELECT u.id, u.nom, u.prenom, u.matricule, u.email, u.poste_id, p.libelle AS poste_libelle,
+    SELECT u.id, u.nom, u.prenom, u.matricule, u.email, u.photo, u.poste_id, p.libelle AS poste_libelle,
            u.statut_biometrie, u.actif, u.cree_le, b.payload_qr,
            CASE WHEN EXISTS (
              SELECT 1 FROM biometries bv
@@ -285,6 +295,11 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
 
   if (!nom || !prenom) throw new Error("Le nom et le prénom sont obligatoires.");
   if (!emailValide(email)) throw new Error("Adresse e-mail invalide.");
+  if (!estPhotoValide(donnees.photo)) {
+    throw new Error(
+      "La photo de l'employé est obligatoire : importez un fichier ou prenez une photo avec la caméra.",
+    );
+  }
 
   if (donnees.posteId) {
     const postes = await query<{ n: number }>(
@@ -305,10 +320,10 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
     await transaction([
       {
         sql: `INSERT INTO utilisateurs
-                (id, nom, prenom, matricule, email, pass_hash, sel, role, poste_id,
+                (id, nom, prenom, matricule, email, photo, pass_hash, sel, role, poste_id,
                  statut_biometrie, actif, cree_le)
-              VALUES (?, ?, ?, ?, ?, ?, ?, 'employe', ?, 'non_enrole', 1, ?)`,
-        bind: [id, nom, prenom, matricule, email, "", "", donnees.posteId, maintenant],
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'employe', ?, 'non_enrole', 1, ?)`,
+        bind: [id, nom, prenom, matricule, email, donnees.photo, "", "", donnees.posteId, maintenant],
       },
       {
         sql: `INSERT INTO badges
@@ -344,6 +359,7 @@ export interface ModificationsEmploye {
   nom?: string;
   prenom?: string;
   email?: string;
+  photo?: string;
 }
 
 /**
@@ -360,10 +376,11 @@ export async function modifierEmploye(
     nom: string;
     prenom: string;
     email: string;
+    photo: string | null;
     actif: number;
     poste_id: string | null;
   }>(
-    "SELECT role, nom, prenom, email, actif, poste_id FROM utilisateurs WHERE id = ?",
+    "SELECT role, nom, prenom, email, photo, actif, poste_id FROM utilisateurs WHERE id = ?",
     [id],
   );
   if (!utilisateurs.length) throw new Error("Employé introuvable.");
@@ -375,6 +392,10 @@ export async function modifierEmploye(
   const email = (donnees.email ?? actuel.email).trim().toLowerCase();
   if (!nom || !prenom) throw new Error("Le nom et le prénom sont obligatoires.");
   if (!emailValide(email)) throw new Error("Adresse e-mail invalide.");
+  if (donnees.photo !== undefined && !estPhotoValide(donnees.photo)) {
+    throw new Error("Photo invalide : importez une image ou reprenez la photo.");
+  }
+  const photo = donnees.photo ?? actuel.photo;
 
   /* Conserver un poste devenu inactif est autorisé ; seul un changement vers
      un poste inactif est refusé. */
@@ -388,8 +409,8 @@ export async function modifierEmploye(
 
   try {
     await run(
-      "UPDATE utilisateurs SET nom = ?, prenom = ?, email = ?, actif = ?, poste_id = ? WHERE id = ?",
-      [nom, prenom, email, donnees.actif ? 1 : 0, donnees.posteId, id],
+      "UPDATE utilisateurs SET nom = ?, prenom = ?, email = ?, photo = ?, actif = ?, poste_id = ? WHERE id = ?",
+      [nom, prenom, email, photo, donnees.actif ? 1 : 0, donnees.posteId, id],
     );
   } catch (erreur) {
     const message = erreur instanceof Error ? erreur.message : String(erreur);
@@ -437,15 +458,22 @@ export async function supprimerEmploye(id: string): Promise<void> {
   ]);
 }
 
-/** Derniers pointages locaux (consultation Admin). */
+/** Derniers pointages locaux (consultation Admin) + tous les badge à valider. */
 export async function listerPointages(): Promise<Pointage[]> {
   return query<Pointage>(`
-    SELECT pt.id, u.nom, u.prenom, pt.type, pt.detected_at, pt.methode, pt.identite,
-           pt.statut_sync, pt.sheet_ligne_id, sq.synced_at, sq.tentatives, sq.dernier_erreur
+    SELECT pt.id, u.nom, u.prenom, u.matricule, u.photo AS photo_employe,
+           p.libelle AS poste_libelle, p.heure_arrivee,
+           pt.type, pt.detected_at, pt.methode, pt.identite,
+           pt.statut_sync, pt.statut_validation, pt.photo_capture, pt.sheet_ligne_id,
+           sq.synced_at, sq.tentatives, sq.dernier_erreur
       FROM pointages pt
       JOIN utilisateurs u ON u.id = pt.utilisateur_id
+      LEFT JOIN postes p ON p.id = u.poste_id
       LEFT JOIN sync_queue sq ON sq.pointage_id = pt.id
+     WHERE pt.statut_validation = 'a_valider'
+        OR pt.id IN (
+             SELECT id FROM pointages ORDER BY detected_at DESC LIMIT 100
+           )
      ORDER BY pt.detected_at DESC
-     LIMIT 100
   `);
 }

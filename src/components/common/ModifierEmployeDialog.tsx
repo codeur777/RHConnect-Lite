@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { CloseLineIcon, FingerprintIcon } from "../../icons";
 import type { Employe, Poste } from "../../lib/employes";
+import ChampPhoto from "./ChampPhoto";
 
 export interface ValeursEditionEmploye {
   nom: string;
@@ -9,6 +10,8 @@ export interface ValeursEditionEmploye {
   email: string;
   posteId: string | null;
   actif: boolean;
+  /** Photo de référence ; null lorsque l'employé n'en a pas encore. */
+  photo: string | null;
 }
 
 interface Props {
@@ -35,6 +38,7 @@ export default function ModifierEmployeDialog({
     email: "",
     posteId: null,
     actif: true,
+    photo: null,
   });
   const [occupe, setOccupe] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -47,6 +51,7 @@ export default function ModifierEmployeDialog({
       email: employe.email,
       posteId: employe.poste_id,
       actif: Boolean(employe.actif),
+      photo: employe.photo,
     });
     setOccupe(false);
   }, [employe]);
@@ -168,6 +173,14 @@ export default function ModifierEmployeDialog({
             />
             Compte actif
           </label>
+
+          <ChampPhoto
+            photo={form.photo}
+            onChange={photo => setForm({ ...form, photo: photo || null })}
+            disabled={occupe}
+            permettreRetrait={false}
+            aide="Remplacez la photo de référence si elle est absente ou non conforme. Elle est comparée aux captures de pointage badge."
+          />
 
           <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
             <button

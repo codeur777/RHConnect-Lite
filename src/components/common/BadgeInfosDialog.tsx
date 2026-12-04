@@ -122,6 +122,24 @@ export default function BadgeInfosDialog({ employe, onFermer }: Props) {
             </div>
           </dl>
 
+          <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+            <p className="text-sm font-medium text-gray-700 dark:text-gray-200">
+              Photo de référence
+            </p>
+            {employe.photo ? (
+              <img
+                src={employe.photo}
+                alt={`Photo de ${employe.prenom} ${employe.nom}`}
+                className="mt-2 aspect-[4/3] w-full max-w-xs rounded-lg object-cover"
+              />
+            ) : (
+              <p className="mt-2 text-sm text-amber-700 dark:text-amber-300">
+                Aucune photo enregistrée. Modifiez l'employé pour en ajouter une : elle est
+                nécessaire à la vérification des pointages badge.
+              </p>
+            )}
+          </div>
+
           {qr ? (
             <BadgeCarte
               compact

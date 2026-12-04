@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { CameraIcon, FingerprintIcon, UserCircleIcon } from "../../icons";
 import AccesAdministration from "../../components/common/AccesAdministration";
+import PhotoCameraDialog from "../../components/common/PhotoCameraDialog";
 import BandeauSynchronisation from "../../components/pointage/BandeauSynchronisation";
 import FloatingActions from "../../components/pointage/FloatingActions";
 import { useFile } from "../../context/FileContext";
@@ -89,6 +90,8 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   const [consigne, setConsigne] = useState("");
   const [etape, setEtape] = useState<Etape>(null);
   const [typeEnAttente, setTypeEnAttente] = useState<TypePointage | null>(null);
+  /** Pointage badge en attente de la capture photo obligatoire. */
+  const [captureEnAttente, setCaptureEnAttente] = useState<PointageEnAttente | null>(null);
   const [scanActif, setScanActif] = useState(false);
   const [apercuCamera, setApercuCamera] = useState<"qr" | "visage" | null>(null);
   const controleurScan = useRef<AbortController | null>(null);
@@ -231,15 +234,9 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       }
       setEtape("choix-pointage");
     } else if (complet) {
-      /* Visage ET empreinte présents : le badge suffit, sans nouvelle capture. */
-      setOccupe(true);
-      try {
-        await finaliserPointage({ type: typeEnAttente, employe: cible }, "badge");
-      } catch (erreur) {
-        informer(texteErreur(erreur), "erreur");
-      } finally {
-        setOccupe(false);
-      }
+      /* Visage ET empreinte présents : badge accepté, mais la photo est
+         obligatoire pour vérifier que le badge n'est pas prêté. */
+      setCaptureEnAttente({ type: typeEnAttente, employe: cible });
     } else {
       signalerManque(etat, cible);
       setEtape("validation");
@@ -305,8 +302,9 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
         modaliteDisponible(etat, "visage") &&
         modaliteDisponible(etat, "empreinte")
       ) {
-        /* Badge seul autorisé : visage ET empreinte sont utilisables. */
-        await finaliserPointage({ type, employe }, "badge");
+        /* Badge seul autorisé : visage ET empreinte sont utilisables.
+           La photo de passage reste obligatoire avant l'enregistrement. */
+        setCaptureEnAttente({ type, employe });
       } else if (
         modaliteDisponible(etat, "visage") ||
         modaliteDisponible(etat, "empreinte")
@@ -392,12 +390,14 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   async function finaliserPointage(
     attente: PointageEnAttente,
     methode: MethodePointage,
+    photo?: string,
   ): Promise<void> {
     setConsigne("Écriture du pointage…");
     const resultat = await enregistrerPointage({
       utilisateurId: attente.employe.id,
       type: attente.type,
       methode,
+      ...(methode === "badge" ? { photo } : {}),
     });
     if (!resultat.ok || !resultat.pointage) throw new Error(resultat.message);
     reinitialiser();
@@ -696,10 +696,28 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
           <div className="rounded-2xl bg-gray-900 px-6 py-5 text-center text-white shadow-xl">
             <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-white/30 border-t-white" />
             <p className="text-sm font-medium">{consigne}</p>
-            <p className="mt-1 text-xs text-gray-300">Aucune image ni photo n'est enregistrée.</p>
+            <p className="mt-1 text-xs text-gray-300">Veuillez patienter.</p>
           </div>
         </div>
       )}
+
+      <PhotoCameraDialog
+        ouvert={captureEnAttente !== null}
+        titre="Vérification du badge"
+        consigne="Restez face à la caméra : votre photo est comparée à celle enregistrée pour l'employé."
+        messageObligatoire="Le pointage avec badge n'est enregistré qu'après la capture de votre photo."
+        captureAutomatique
+        onCapture={async photo => {
+          if (!captureEnAttente) return;
+          await finaliserPointage(captureEnAttente, "badge", photo);
+          setCaptureEnAttente(null);
+        }}
+        onFermer={() => {
+          setCaptureEnAttente(null);
+          reinitialiser();
+          informer("Pointage annulé : aucune photo capturée, aucun pointage enregistré.", "erreur");
+        }}
+      />
     </div>
   );
 }

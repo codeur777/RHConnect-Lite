@@ -232,6 +232,23 @@ export async function enregistrerPointagesRecus(env, lignes, jetonHash) {
   return ecrit;
 }
 
+/**
+ * Supprime de D1 un pointage synchronisé de cette installation (rejet Admin).
+ * La ligne Google Sheet est supprimée séparément par `traiterValidation`.
+ */
+export async function supprimerPointageRecu(env, id, jetonHash) {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM pointages_sync WHERE id = ? AND installation_hash = ?").bind(
+      id,
+      jetonHash,
+    ),
+    env.DB.prepare("DELETE FROM evenements_sync WHERE id = ? AND installation_hash = ?").bind(
+      id,
+      jetonHash,
+    ),
+  ]);
+}
+
 /** Lignes A:H de cette installation seulement. */
 export async function listerPointagesRecus(env, jetonHash, limite = 5000) {
   const { results } = await env.DB.prepare(

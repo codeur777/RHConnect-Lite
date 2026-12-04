@@ -18,6 +18,7 @@ export interface LigneFile {
   methode: MethodePointage;
   identite: string;
   statut_sync: string;
+  statut_validation: "aucun" | "a_valider" | "valide" | "rejete";
   date_max_vue: string;
   tentatives: number;
   dernier_erreur: string;
@@ -92,7 +93,8 @@ export function retardArrivee(pointage: LigneFile): number {
 export async function lireFileAttente(limite = 50): Promise<LigneFile[]> {
   return query<LigneFile>(
     `SELECT pt.id, pt.detected_at, pt.type, pt.methode, pt.identite, pt.statut_sync,
-            pt.date_max_vue, sq.tentatives, sq.dernier_erreur, sq.prochaine_tentative,
+            pt.statut_validation, pt.date_max_vue,
+            sq.tentatives, sq.dernier_erreur, sq.prochaine_tentative,
             u.matricule, u.prenom, u.nom, p.libelle AS poste_libelle, p.heure_arrivee
        FROM sync_queue sq
        JOIN pointages pt ON pt.id = sq.pointage_id
@@ -175,6 +177,8 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
           identite: pointage.identite,
           // Le Sheet attend un statut métier, pas l'état de la file locale.
           statut: statutMetier(pointage.type),
+          // Un pointage badge reste « à valider » : ligne orange, pas de Synthèse.
+          statut_validation: pointage.statut_validation || "aucun",
           date_local: dateLocale(pointage.detected_at),
           heure_locale: heureLocale(pointage.detected_at),
           matricule: String(pointage.matricule || ""),

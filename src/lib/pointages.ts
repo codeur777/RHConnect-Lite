@@ -3,9 +3,11 @@
 import { dechiffrerModele } from "./cleBiometrie";
 import { query, transaction, type EtapeTransaction } from "./db";
 import { verifierAntiTriche } from "./etatPoste";
+import { estPhotoValide } from "./photo";
 
 export type TypePointage = "arrivee" | "pause" | "reprise" | "depart";
 export type MethodePointage = "visage" | "empreinte" | "badge";
+export type StatutValidation = "aucun" | "a_valider" | "valide" | "rejete";
 
 export const LIBELLES_POINTAGE: Record<TypePointage, string> = {
   arrivee: "Arrivée",
@@ -57,6 +59,10 @@ export async function enregistrerPointage(options: {
   utilisateurId: string;
   type: TypePointage;
   methode: MethodePointage;
+  /** Capture obligatoire pour un pointage badge (data URL compressée). */
+  photo?: string;
+  /** Force le statut ; un pointage badge est toujours « à valider ». */
+  statutValidation?: StatutValidation;
 }): Promise<ResultatPointage> {
   const { utilisateurId, type, methode } = options;
   if (!utilisateurId || !LIBELLES_POINTAGE[type]) {
@@ -65,6 +71,20 @@ export async function enregistrerPointage(options: {
   if (methode !== "visage" && methode !== "empreinte" && methode !== "badge") {
     return { ok: false, message: "Méthode de pointage invalide." };
   }
+
+  /* Sécurité anti-prêt de badge : sans capture photo, aucun pointage badge. */
+  const photoCapture = methode === "badge" ? options.photo : undefined;
+  if (methode === "badge" && !estPhotoValide(photoCapture)) {
+    return {
+      ok: false,
+      message:
+        "Photo obligatoire : le pointage avec badge n'est pas enregistré sans la capture de votre photo.",
+    };
+  }
+  const statutValidation: StatutValidation =
+    methode === "badge" ? "a_valider" : options.statutValidation === "aucun" || !options.statutValidation
+      ? "aucun"
+      : options.statutValidation;
 
   const antiTriche = await verifierAntiTriche();
   if (!antiTriche.ok) return { ok: false, message: antiTriche.message };
@@ -182,8 +202,8 @@ export async function enregistrerPointage(options: {
          pointage du même type peut être créé pour la journée. */
       sql: `INSERT INTO pointages
               (id, utilisateur_id, type, detected_at, methode, identite,
-               date_max_vue, statut_sync, cree_le)
-            SELECT ?, ?, ?, ?, ?, ?, ?, 'en_attente', ?
+               date_max_vue, statut_sync, statut_validation, photo_capture, cree_le)
+            SELECT ?, ?, ?, ?, ?, ?, ?, 'en_attente', ?, ?, ?
              WHERE NOT EXISTS (
                SELECT 1 FROM pointages
                 WHERE utilisateur_id = ? AND type = ?
@@ -197,6 +217,8 @@ export async function enregistrerPointage(options: {
         methode,
         identite,
         antiTriche.date_max_vue,
+        statutValidation,
+        photoCapture ?? null,
         maintenant,
         utilisateurId,
         type,
@@ -223,7 +245,9 @@ export async function enregistrerPointage(options: {
       bind: [
         globalThis.crypto.randomUUID(),
         utilisateurId,
-        `${LIBELLES_POINTAGE[type]} · ${methode} · ${identite}`,
+        `${LIBELLES_POINTAGE[type]} · ${methode} · ${identite}${
+          statutValidation === "a_valider" ? " · à valider" : ""
+        }`,
         maintenant,
         id,
       ],
@@ -248,7 +272,10 @@ export async function enregistrerPointage(options: {
 
   return {
     ok: true,
-    message: `${LIBELLES_POINTAGE[type]} enregistré (${methode}).`,
+    message:
+      statutValidation === "a_valider"
+        ? `${LIBELLES_POINTAGE[type]} enregistré (${methode}) — en attente de validation par l'administrateur.`
+        : `${LIBELLES_POINTAGE[type]} enregistré (${methode}).`,
     pointage: {
       id,
       type,

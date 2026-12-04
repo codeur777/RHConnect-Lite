@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import BadgeCarte from "../../components/common/BadgeCarte";
+import ChampPhoto from "../../components/common/ChampPhoto";
 import EnrolementBiometrieDialog from "../../components/common/EnrolementBiometrieDialog";
 import { FingerprintIcon, ListIcon, PlusIcon } from "../../icons";
 import { useSession } from "../../context/SessionContext";
@@ -17,7 +18,7 @@ import { genererQr } from "../../lib/qr";
 
 type Creation = ResultatCreationEmploye & { qr: string };
 
-const FORM_VIDE = { nom: "", prenom: "", email: "", posteId: "" };
+const FORM_VIDE = { nom: "", prenom: "", email: "", posteId: "", photo: "" };
 
 /** Formulaire d'ajout d'un employé et remise de son badge : réservé au compte Admin. */
 export default function Employes() {
@@ -47,6 +48,12 @@ export default function Employes() {
 
   const creer = async (evenement: FormEvent) => {
     evenement.preventDefault();
+    if (!form.photo) {
+      toast.erreur(
+        "La photo de l'employé est obligatoire : importez un fichier ou prenez une photo avec la caméra.",
+      );
+      return;
+    }
     setOccupe(true);
     try {
       const resultat = await creerEmploye({
@@ -54,6 +61,7 @@ export default function Employes() {
         prenom: form.prenom,
         email: form.email,
         posteId: form.posteId || null,
+        photo: form.photo,
       });
       setCreation({ ...resultat, qr: await genererQr(resultat.payloadQr) });
       setForm({ ...FORM_VIDE });
@@ -159,6 +167,11 @@ export default function Employes() {
               </option>
             ))}
           </select>
+          <ChampPhoto
+            photo={form.photo || null}
+            onChange={photo => setForm({ ...form, photo })}
+            disabled={occupe}
+          />
           <button
             type="submit"
             disabled={occupe}
