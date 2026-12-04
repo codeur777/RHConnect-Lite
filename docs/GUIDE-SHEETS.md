@@ -96,7 +96,7 @@ Un pointage effectué avec le badge seul (`méthode = badge`) est **toujours** a
 - `valider` (`POST /api/pointages/valider` avec `action: "valider"`) : la ligne reprend sa couleur normale, le pointage est ajouté à `Synthèse`, et la capture photo locale est supprimée ;
 - `rejeter` (`action: "rejeter"`) : la ligne est supprimée du classeur et le pointage local est effacé (capture incluse), avec une trace dans le journal.
 
-La ligne est retrouvée par son **ID en colonne G**, jamais par un numéro de ligne mémorisé : un tri ou une suppression ne peut donc pas toucher le pointage d'un autre employé. La validation n'est possible qu'après une synchronisation réelle (`statut_sync = sync`) ; sinon la route répond `409 pointage_non_synchronise`. Les photos ne quittent jamais le poste : seule la ligne de pointage est écrite dans Google Sheets.
+La ligne est retrouvée par son **ID en colonne G**, jamais par un numéro de ligne mémorisé : un tri ou une suppression ne peut donc pas toucher le pointage d'un autre employé. La validation n'est possible qu'après une synchronisation réelle (`statut_sync = sync`) ; sinon la route répond `409 pointage_non_synchronise`. Elle exige aussi la **photo de référence de l'employé** : tant qu'elle manque (employé créé avant cette version), l'Admin doit l'ajouter depuis la liste des employés avant de pouvoir valider. Les photos ne quittent jamais le poste : seule la ligne de pointage est écrite dans Google Sheets.
 
 ---
 

@@ -45,6 +45,7 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
   if (!pointage) return null;
 
   const synchronise = pointage.statut_sync === "sync";
+  const referenceAbsente = !pointage.photo_employe;
 
   const decider = async (action: ActionValidation) => {
     if (!synchronise || occupe) return;
@@ -189,13 +190,15 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
             <button
               type="button"
               onClick={() => void decider("valider")}
-              disabled={occupe || !synchronise || !pointage.photo_capture}
+              disabled={occupe || !synchronise || !pointage.photo_capture || referenceAbsente}
               title={
-                !pointage.photo_capture
-                  ? "Capture absente : validation impossible."
-                  : !synchronise
-                    ? "Attendez la synchronisation avec le Google Sheet."
-                    : undefined
+                referenceAbsente
+                  ? "Ajoutez d'abord la photo de référence de l'employé depuis la liste des employés."
+                  : !pointage.photo_capture
+                    ? "Capture absente : validation impossible."
+                    : !synchronise
+                      ? "Attendez la synchronisation avec le Google Sheet."
+                      : undefined
               }
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
