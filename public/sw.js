@@ -3,11 +3,16 @@
  * - Navigation : réseau d'abord, puis shell mis en cache (tolérance hors ligne).
  * - Installation : shell + manifeste de build complet (bundles hachés, WASM,
  *   modèles face-api) pour qu'un premier démarrage hors connexion fonctionne.
- * - Statique, WASM SQLite et modèles face-api : cache d'abord.
+ * - Worker SQLite et WASM : réseau d'abord, cache en secours hors connexion.
+ *   Sans cela, une ancienne version du worker (schéma SQLite périmé) restait
+ *   servie depuis le cache après un déploiement.
+ * - Autres statiques et modèles face-api : cache d'abord.
  * - API (/api/) : jamais mis en cache (configuration et données fraîches).
  */
 
-const CACHE = "rhconnect-lite-v11";
+/* Toute modification de ce fichier ou du worker SQLite impose d'incrémenter
+   cette version : l'activation supprime alors les anciens caches. */
+const CACHE = "rhconnect-lite-v12";
 const MANIFESTE = "/precache-manifest.json";
 const SHELL = [
   "/",
@@ -95,6 +100,25 @@ self.addEventListener("fetch", evenement => {
         .catch(() =>
           caches.match("/index.html", { ignoreVary: true }).then(cachee => cachee || Response.error()),
         ),
+    );
+    return;
+  }
+
+  /* Le worker SQLite et son moteur WASM doivent toujours refléter le dernier
+     déploiement : le cache ne sert qu'en secours hors connexion. */
+  if (url.pathname.startsWith("/workers/") || url.pathname.startsWith("/vendor/sqlite/")) {
+    evenement.respondWith(
+      fetch(requete).then(reponseServeur => {
+        if (reponseServeur.ok) {
+          const copie = reponseServeur.clone();
+          caches.open(CACHE).then(cache => cache.put(requete, copie));
+        }
+        return reponseServeur;
+      }).catch(() =>
+        caches
+          .match(requete, { ignoreVary: true, ignoreSearch: true })
+          .then(cachee => cachee || Response.error()),
+      ),
     );
     return;
   }

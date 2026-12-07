@@ -31,6 +31,22 @@ type Action =
 let worker: Worker | null = null;
 let compteur = 0;
 let promesseOuverture: Promise<EtatBase> | null = null;
+
+/**
+ * Version de schéma attendue. Doit suivre `SCHEMA_VERSION` du worker SQLite.
+ * Sert à détecter un worker resté en cache après un déploiement.
+ */
+const SCHEMA_ATTENDU = 7;
+
+/**
+ * URL du worker versionnée. Le suffixe évite qu'un ancien service worker
+ * (cache-first) ou le cache HTTP resservent un script périmé sans colonne
+ * `photo`.
+ */
+function urlWorker(): string {
+  return `/workers/sqlite-worker.js?rhcl=${SCHEMA_ATTENDU}`;
+}
+
 const enAttente = new Map<
   number,
   { resolve: (valeur: unknown) => void; reject: (erreur: Error) => void }
@@ -41,7 +57,7 @@ function envoyer<T>(action: Action, params: Record<string, unknown> = {}): Promi
     if (typeof Worker === "undefined") {
       return Promise.reject(new Error("Les Web Workers ne sont pas disponibles dans ce navigateur."));
     }
-    worker = new Worker("/workers/sqlite-worker.js", { type: "module" });
+    worker = new Worker(urlWorker(), { type: "module" });
 
     worker.onmessage = (evenement: MessageEvent) => {
       const reponse = evenement.data as { id: number; ok: boolean; result?: unknown; error?: string };
@@ -71,10 +87,81 @@ function envoyer<T>(action: Action, params: Record<string, unknown> = {}): Promi
   });
 }
 
+/** Ferme le worker courant sans toucher à la promesse d'ouverture en cours. */
+function arreterWorker(raison: string): void {
+  const erreur = new Error(raison);
+  for (const attente of enAttente.values()) attente.reject(erreur);
+  enAttente.clear();
+  worker?.terminate();
+  worker = null;
+}
+
+/**
+ * Répare une base locale restée sur un ancien schéma : un service worker ou un
+ * cache HTTP a pu servir un `sqlite-worker.js` périmé. L'URL versionnée du
+ * worker suffit généralement à contourner ce cache ; sinon, on purge caches et
+ * service workers avant de réessayer.
+ */
+async function reparerBaseObsolete(schemaLu: string): Promise<EtatBase> {
+  console.warn(
+    `[db] Schéma local ${schemaLu} obsolète (attendu ${SCHEMA_ATTENDU}) : redémarrage du worker SQLite.`,
+  );
+
+  /* 1. Relance avec l'URL versionnée, qui ne correspond à aucune entrée de
+     cache de l'ancien service worker. */
+  arreterWorker("Worker SQLite redémarré après mise à jour du schéma.");
+  try {
+    const etat = await envoyer<EtatBase>("init");
+    if (Number(etat.schema) >= SCHEMA_ATTENDU) {
+      console.info("[db] Base locale mise à jour.");
+      return etat;
+    }
+  } catch {
+    /* Réparation complète tentée ci-dessous. */
+  }
+
+  /* 2. Purge des caches et des service workers, puis nouvelle tentative. */
+  try {
+    if (typeof caches !== "undefined") {
+      const noms = await caches.keys();
+      await Promise.all(noms.map(nom => caches.delete(nom)));
+    }
+  } catch {
+    /* Cache API indisponible : le worker versionné contourne le cache. */
+  }
+
+  try {
+    if ("serviceWorker" in navigator) {
+      const enregistrements = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(enregistrements.map(enregistrement => enregistrement.unregister()));
+    }
+  } catch {
+    /* Service worker indisponible : sans effet sur la base locale. */
+  }
+
+  arreterWorker("Worker SQLite redémarré après purge des caches.");
+
+  const etat = await envoyer<EtatBase>("init");
+  if (Number(etat.schema) < SCHEMA_ATTENDU) {
+    throw new Error(
+      `Base locale obsolète (schéma ${etat.schema}, attendu ${SCHEMA_ATTENDU}). ` +
+        "Fermez tous les onglets RHConnect puis rouvrez l'application.",
+    );
+  }
+  return etat;
+}
+
+async function ouvrirBaseFiabilisee(): Promise<EtatBase> {
+  const etat = await envoyer<EtatBase>("init");
+  const schema = Number(etat.schema);
+  if (!Number.isFinite(schema) || schema >= SCHEMA_ATTENDU) return etat;
+  return reparerBaseObsolete(etat.schema);
+}
+
 /** Ouvre (ou crée) la base SQLite locale dans l'OPFS. */
 export function ouvrirBase(): Promise<EtatBase> {
   if (!promesseOuverture) {
-    promesseOuverture = envoyer<EtatBase>("init").catch((erreur: Error) => {
+    promesseOuverture = ouvrirBaseFiabilisee().catch((erreur: Error) => {
       promesseOuverture = null;
       throw erreur;
     });

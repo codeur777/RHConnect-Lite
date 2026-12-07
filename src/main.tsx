@@ -28,9 +28,15 @@ demarrerSauvegardeAuto();
 
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
   window.addEventListener("load", () => {
-    navigator.serviceWorker.register("/sw.js").catch(erreur => {
-      console.error("Enregistrement du service worker impossible :", erreur);
-    });
+    /* `updateViaCache: "none"` force la vérification de sw.js sur le réseau :
+       sans cela, Chrome/Brave pouvaient conserver un service worker obsolète
+       qui resservait l'ancien worker SQLite depuis son cache. */
+    navigator.serviceWorker
+      .register("/sw.js", { updateViaCache: "none" })
+      .then(enregistrement => enregistrement.update().catch(() => undefined))
+      .catch(erreur => {
+        console.error("Enregistrement du service worker impossible :", erreur);
+      });
   });
 }
 
