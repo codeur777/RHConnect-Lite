@@ -96,25 +96,28 @@ capteur biométrique de l'appareil (WebAuthn) n'est utilisé.
   concernés sont signalés « illisibles » (rouge) dans la liste, les paramètres
   et le pointage. L'Admin doit les réinitialiser puis ré-enrôler l'employé. Un
   modèle illisible n'empêche pas d'identifier les autres employés.
-- Le badge seul n'est accepté que si le visage **et** l'empreinte sont à la fois
-  présents et déchiffrables.
+- Le pointage badge ne dépend pas des biométries : il exige une capture photo
+  et reste « à valider » par l'Admin (comparaison avec la photo de référence).
 - L'URL et le jeton de l'agent d'empreinte sont stockés dans le `localStorage`
   du navigateur (`rhcl_agent_url`, `rhcl_agent_token`), jamais dans Git. En
   production, un agent en mode `simulation` est refusé.
 
-## Pointage par badge seul
+## Pointage par badge
 
-Le badge peut valider directement une présence **uniquement si le visage ET
-l'empreinte sont tous les deux enregistrés** sur ce poste. Tant qu'une seule
-modalité (ou aucune) existe, une vérification biométrique réelle reste
-obligatoire ; si aucune modalité n'est enregistrée, le pointage est refusé et
-l'Admin doit enrôler l'employé depuis la liste des employés.
+Le premier clic sur « Scanner le badge QR » ouvre directement la caméra. Une
+fois le badge reconnu, la capture photo est **obligatoire** : sans elle, aucun
+pointage n'est enregistré. Le pointage est écrit avec `methode = "badge"` et
+`statut_validation = "a_valider"`, indépendamment des biométries enrôlées.
+
+L'Administrateur compare la capture avec la photo de référence de l'employé :
+validation (ligne Sheet normale, pointage ajouté à la Synthèse, capture
+supprimée) ou rejet (ligne Sheet et pointage local supprimés, journalisés).
+Si la photo de référence manque, la validation est bloquée.
 
 La règle est appliquée dans `enregistrerPointage()` (base locale) avant toute
 écriture, et le serveur accepte `methode = "badge"` dans les pointages
 synchronisés. Le mode utilisé est conservé dans la colonne « Méthode » du Sheet
-et de l'export XLSX (`Badge`), afin que l'Admin puisse identifier les pointages
-faits sans vérification biométrique au moment du pointage.
+et de l'export XLSX (`Badge`).
 
 ## Plusieurs clients sur une seule API
 

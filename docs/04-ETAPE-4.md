@@ -39,14 +39,16 @@
    hash stocké ; la charge QR n'est jamais acceptée telle quelle. Aucune chaîne n'est saisie à la main.
 2. **Contrôle anti-triche** avant chaque validation : horloge locale ≥ heure serveur connue − 5 min,
    moins de 50 pointages en attente.
-3. **Modalités réelles** : les modèles visage/empreinte sont lus dans `biometries`. Aucun enrôlement
-   n'est proposé depuis le pointage ; si aucune modalité n'est enregistrée, le pointage est refusé et
-   l'Admin doit enrôler l'employé depuis la liste des employés.
-4. **Choix biométrique** : popup Empreinte / Visage (sur mobile, visage uniquement). Le badge seul
-   n'est accepté que si le visage **et** l'empreinte sont enregistrés.
-5. **Vérification** : visage (descripteur 128-D comparé aux références, seuil 0.48) ou empreinte
-   (comparaison 1:1 dans l'agent). Un refus est journalisé (`biometrie_refus`). Un dernier contrôle
-   dans `enregistrerPointage()` exige la modalité réellement enregistrée avant toute écriture.
+3. **Modalités réelles** : les modèles visage/empreinte sont lus dans `biometries` pour les
+   pointages biométriques. Le pointage badge, lui, ne dépend pas des biométries : il exige une capture
+   photo et une validation Admin.
+4. **Scan badge** : le premier clic sur « Scanner le badge QR » ouvre directement la caméra. Après
+   identification, la capture photo est obligatoire et le pointage reste `methode = badge`,
+   `statut_validation = a_valider`.
+5. **Vérification biométrique** (hors badge) : visage (descripteur 128-D comparé aux références, seuil
+   0.48) ou empreinte (comparaison 1:1 dans l'agent). Un refus est journalisé (`biometrie_refus`). Un
+   dernier contrôle dans `enregistrerPointage()` exige la modalité réellement enregistrée avant toute
+   écriture.
 6. **Écriture** : une transaction SQLite insère la ligne `pointages`, la ligne `sync_queue`,
    incrémente `compteur_non_sync` et écrit dans `journal`. L'identité est au format
    `matricule — prénom nom — poste`. La ligne contient `date_max_vue` et reste `en_attente`
@@ -108,8 +110,8 @@ Admin (les identifiants sont vérifiés en local, aucun envoi réseau). Ensuite 
 | Gate ⚙️ avec les bons identifiants Admin | Paramètres ouverts |
 | Agent avec `Origin` inconnue | HTTP 403 |
 | Agent `/enroll` + `/verify` en simulation | 3 templates, score ≈ 0.94, vérification acceptée |
-| Employé sans biométrie, bouton Arrivée | Pointage refusé, message invitant l'Admin à enrôler l'employé ; aucun pointage écrit |
-| Employé avec une seule modalité, badge seul | Badge seul refusé ; vérification de la modalité existante obligatoire |
+| Employé sans biométrie, pointage visage/empreinte | Refusé, message invitant l'Admin à enrôler l'employé ; aucun pointage écrit |
+| Employé avec ou sans biométrie, badge + photo | Pointage `badge` `a_valider`, ligne Sheet orange, validation Admin obligatoire |
 | Enrôlement Admin visage ou empreinte | Modèle chiffré, `lecteur_id` enregistré, badge de modalité mis à jour |
 | Les 4 boutons après vérification | 4 lignes `pointages`, 4 lignes `sync_queue`, `compteur_non_sync = 4` |
 | Identité enregistrée | `RHCL-2026-XXXXXXXXXXXX — Claire Martin — Production` |

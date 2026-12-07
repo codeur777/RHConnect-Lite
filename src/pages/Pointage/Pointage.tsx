@@ -36,7 +36,7 @@ import { capturerDescripteurVerification } from "../../lib/visage";
 
 type GenreMessage = "info" | "succes" | "erreur";
 type Methode = "visage" | "empreinte";
-type Etape = "methode" | "badge" | "validation" | "choix-pointage" | null;
+type Etape = "methode" | "validation" | "choix-pointage" | null;
 
 interface Modalites {
   visage: boolean;
@@ -204,7 +204,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     };
   }, [utilisateur?.id, utilisateur?.role, informer, actualiserModalites, signalerManque]);
 
-  /** Vérifie le QR puis ouvre l'étape adaptée aux modalités déjà enregistrées. */
+  /** Vérifie le QR puis ouvre l'étape adaptée au pointage badge. */
   async function appliquerBadge(charge: string): Promise<boolean> {
     const texte = charge.trim();
     const verification = await verifierBadge(texte);
@@ -214,60 +214,70 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       return false;
     }
     const cible = verification.employe;
-    const etat = await actualiserModalites(cible.id);
     setEmploye(cible);
     informer(`Badge reconnu : ${cible.prenom} ${cible.nom}.`, "succes");
-    const complet =
-      modaliteDisponible(etat, "visage") && modaliteDisponible(etat, "empreinte");
-    const auMoinsUne =
-      modaliteDisponible(etat, "visage") || modaliteDisponible(etat, "empreinte");
 
-    if (!auMoinsUne) {
-      annulerPointage();
-      signalerManque(etat, cible);
+    if (!typeEnAttente) {
+      /* Badge scanné avant le choix de l'action : on demande le type. */
+      setEtape("choix-pointage");
       return true;
     }
 
-    if (!typeEnAttente) {
-      if (!complet) {
-        signalerManque(etat, cible);
-      }
-      setEtape("choix-pointage");
-    } else if (complet) {
-      /* Visage ET empreinte présents : badge accepté, mais la photo est
-         obligatoire pour vérifier que le badge n'est pas prêté. */
-      setCaptureEnAttente({ type: typeEnAttente, employe: cible });
-    } else {
-      signalerManque(etat, cible);
-      setEtape("validation");
-    }
+    /* Badge identifié : la capture photo est obligatoire et le pointage reste
+       un pointage « badge », à valider par l'Administrateur (comparaison avec
+       la photo de référence). Aucune vérification biométrique ici. */
+    setCaptureEnAttente({ type: typeEnAttente, employe: cible });
     return true;
   }
 
+  /** Attend que l'aperçu vidéo soit monté avant d'y brancher le flux caméra. */
+  async function attendreApercuVideo(): Promise<HTMLVideoElement | null> {
+    const debut = Date.now();
+    while (!videoRef.current && Date.now() - debut < 1500) {
+      await new Promise(resolve => requestAnimationFrame(() => resolve(null)));
+    }
+    return videoRef.current;
+  }
+
+  /** Premier clic sur « Scanner le badge QR » : ouvre directement la caméra. */
   async function lancerScan() {
     if (!scanQrDisponible()) {
       informer("Scan natif indisponible sur ce navigateur : utilisez un navigateur Chromium récent.", "erreur");
+      setEtape("methode");
       return;
     }
     const controleur = new AbortController();
     controleurScan.current = controleur;
     setScanActif(true);
+    setConsigne("Ouverture de la caméra…");
     setApercuCamera("qr");
     try {
+      const video = await attendreApercuVideo();
       const charge = await scannerBadgeQr({
         signal: controleur.signal,
-        onEtape: etape => setConsigne(etape),
-        video: videoRef.current,
+        onEtape: message => setConsigne(message),
+        video,
       });
-      await appliquerBadge(charge);
+      const accepte = await appliquerBadge(charge);
+      if (!accepte) setEtape("methode");
     } catch (erreur) {
-      informer(texteErreur(erreur), "erreur");
+      if (!controleur.signal.aborted) {
+        informer(texteErreur(erreur), "erreur");
+        setEtape("methode");
+      } else {
+        reinitialiser();
+      }
     } finally {
       setScanActif(false);
       setApercuCamera(null);
       setConsigne("");
       controleurScan.current = null;
     }
+  }
+
+  async function scannerBadgeDepuisMenu() {
+    setEtape(null);
+    await lancerScan();
   }
 
   /** Clic sur Arrivée/Pause/Reprise/Départ : on propose d'abord les 3 méthodes. */
@@ -287,8 +297,8 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
   }
 
   /**
-   * Depuis la popup « biométrie complète » : l'employé est déjà identifié,
-   * on passe directement à la validation du pointage choisi.
+   * Depuis la popup « badge reconnu » : l'employé est déjà identifié par son
+   * badge, on demande directement la photo de passage (pointage badge).
    */
   async function demarrerPointageIdentifie(type: TypePointage) {
     if (!employe || occupe) return;
@@ -297,23 +307,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       const antiTriche = await verifierAntiTriche();
       if (!antiTriche.ok) throw new Error(antiTriche.message);
       setTypeEnAttente(type);
-      const etat = await actualiserModalites(employe.id);
-      if (
-        modaliteDisponible(etat, "visage") &&
-        modaliteDisponible(etat, "empreinte")
-      ) {
-        /* Badge seul autorisé : visage ET empreinte sont utilisables.
-           La photo de passage reste obligatoire avant l'enregistrement. */
-        setCaptureEnAttente({ type, employe });
-      } else if (
-        modaliteDisponible(etat, "visage") ||
-        modaliteDisponible(etat, "empreinte")
-      ) {
-        setEtape("validation");
-      } else {
-        signalerManque(etat, employe);
-        annulerPointage();
-      }
+      setCaptureEnAttente({ type, employe });
     } catch (erreur) {
       informer(texteErreur(erreur), "erreur");
     } finally {
@@ -497,7 +491,7 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
         </div>
       </header>
 
-      <FloatingActions onPointage={preparerPointage} occupe={occupe || !!etape} />
+      <FloatingActions onPointage={preparerPointage} occupe={occupe || !!etape || scanActif} />
 
       <section className="rounded-2xl bg-white px-6 py-10 text-center shadow-sm dark:bg-gray-900 sm:px-10 sm:py-12">
         <img
@@ -526,8 +520,11 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
             <div className="mt-5 grid gap-3">
               <button
                 type="button"
-                onClick={() => setEtape("badge")}
-                className="inline-flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100"
+                onClick={() => {
+                  void scannerBadgeDepuisMenu();
+                }}
+                disabled={scanActif}
+                className="inline-flex items-center gap-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-3 text-left text-sm font-semibold text-indigo-900 hover:bg-indigo-100 disabled:opacity-50 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-100"
               >
                 <CameraIcon className="size-5" aria-hidden="true" />
                 Scanner le badge QR
@@ -556,35 +553,6 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
                 Annuler
               </button>
             </div>
-          </div>
-        </div>
-      )}
-
-      {etape === "badge" && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl dark:bg-gray-900">
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Badge de pointage</h2>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Présentez le QR du badge devant la caméra. Aucun code n'est à saisir.
-            </p>
-            <div className="mt-4 flex flex-col gap-3 sm:flex-row">
-              <button
-                type="button"
-                onClick={lancerScan}
-                disabled={scanActif}
-                className="inline-flex items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
-              >
-                <CameraIcon className="size-4" aria-hidden="true" />
-                Scanner le QR
-              </button>
-            </div>
-            <button
-              type="button"
-              onClick={reinitialiser}
-              className="mt-5 rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-500 dark:border-gray-700"
-            >
-              Annuler
-            </button>
           </div>
         </div>
       )}
@@ -689,6 +657,15 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
           {apercuCamera === "qr" ? "Scan du badge en direct" : "Caméra faciale en direct"}
           {consigne ? ` — ${consigne}` : ""}
         </p>
+        {apercuCamera === "qr" && (
+          <button
+            type="button"
+            onClick={() => controleurScan.current?.abort()}
+            className="mt-2 w-full rounded-lg border border-white/25 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/10"
+          >
+            Annuler le scan
+          </button>
+        )}
       </div>
 
       {occupe && consigne && (

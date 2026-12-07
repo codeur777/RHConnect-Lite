@@ -109,10 +109,10 @@ export async function enregistrerPointage(options: {
   if (!employe || employe.actif !== 1 || employe.role !== "employe") {
     return { ok: false, message: "Employé introuvable ou inactif." };
   }
-  /* Contrôle d'intégrité à l'écriture : chaque méthode exige la modalité
-     réellement enregistrée ET déchiffrable dans la base. Le badge seul n'est
-     accepté que si LES DEUX modalités sont utilisables, même en cas d'appel
-     direct hors interface. */
+  /* Contrôle d'intégrité à l'écriture : les méthodes biométriques exigent la
+     modalité réellement enregistrée ET déchiffrable. Le pointage badge, lui,
+     repose sur la photo de passage + validation Admin : il ne dépend pas des
+     biométries enrôlées. */
   const modalites = await query<{ type: string; modele_chiffre: string; iv: string }>(
     "SELECT type, modele_chiffre, iv FROM biometries WHERE utilisateur_id = ?",
     [utilisateurId],
@@ -134,22 +134,6 @@ export async function enregistrerPointage(options: {
   const messageIllisible =
     "La biométrie enregistrée est illisible (clé locale perdue ou donnée corrompue) : réinitialisez la biométrie puis ré-enrôlez l'employé.";
 
-  if (!visage && !empreinte) {
-    if (presentes.size) {
-      return { ok: false, message: messageIllisible };
-    }
-    return {
-      ok: false,
-      message:
-        "Aucune biométrie enregistrée : l'administrateur doit enrôler l'employé depuis la liste des employés.",
-    };
-  }
-  if (methode === "badge" && (!visage || !empreinte)) {
-    return {
-      ok: false,
-      message: "Badge seul refusé : le visage ET l'empreinte doivent être enregistrés.",
-    };
-  }
   if (methode === "visage" && !visage) {
     return {
       ok: false,
