@@ -71,10 +71,13 @@ const AppHeader: React.FC = () => {
             aria-label="Actualiser la page courante"
             title="Actualiser la page"
           >
-            <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
-            <span className="text-sm font-semibold text-gray-900 dark:text-white">
-              RHConnect Lite
-            </span>
+            <img
+              src="/images/logo/rhconnect-lite.png"
+              alt="RHConnect Lite"
+              width={261}
+              height={135}
+              className="h-7 w-auto"
+            />
           </button>
 
           <button
@@ -105,8 +108,13 @@ const AppHeader: React.FC = () => {
             aria-label="Actualiser la page courante"
             title="Actualiser la page"
           >
-            <img src="/icons/icon-192.png" alt="" width={32} height={32} className="rounded-lg" />
-            <span className="text-sm font-semibold text-gray-900 dark:text-white">RHConnect Lite</span>
+            <img
+              src="/images/logo/rhconnect-lite.png"
+              alt="RHConnect Lite"
+              width={261}
+              height={135}
+              className="h-8 w-auto"
+            />
           </button>
         </div>
         <div

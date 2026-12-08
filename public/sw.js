@@ -12,12 +12,13 @@
 
 /* Toute modification de ce fichier ou du worker SQLite impose d'incrémenter
    cette version : l'activation supprime alors les anciens caches. */
-const CACHE = "rhconnect-lite-v12";
+const CACHE = "rhconnect-lite-v13";
 const MANIFESTE = "/precache-manifest.json";
 const SHELL = [
   "/",
   "/index.html",
   "/manifest.webmanifest",
+  "/images/logo/rhconnect-lite.png",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
   "/icons/icon-maskable-512.png",

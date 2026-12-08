@@ -17,16 +17,21 @@ export default function AuthLayout({
             {/* <!-- ===== Common Grid Shape Start ===== --> */}
             <GridShape />
             <div className="flex flex-col items-center max-w-xs">
-              <Link to="/" className="block mb-4">
+              <Link
+                to="/"
+                aria-label="RHConnect Lite"
+                className="mb-6 block rounded-2xl bg-white px-6 py-4 shadow-lg"
+              >
                 <img
-                  width={231}
-                  height={48}
-                  src="/images/logo/auth-logo.svg"
-                  alt="Logo"
+                  width={261}
+                  height={135}
+                  src="/images/logo/rhconnect-lite.png"
+                  alt="RHConnect Lite"
+                  className="h-20 w-auto"
                 />
               </Link>
               <p className="text-center text-gray-400 dark:text-white/60">
-                Free and Open-Source Tailwind CSS Admin Dashboard Template
+                Pointage local et synchronisation vers Google Sheets.
               </p>
             </div>
           </div>

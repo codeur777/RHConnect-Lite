@@ -118,9 +118,8 @@ Attendu : redirection vers **`/employes`** (le formulaire d'ajout), nom de l'Adm
 
 Sur une page connectée (`/employes`, `/postes`, `/pointage`) :
 
-- En-tête desktop : icône `logo-icon.svg` + texte **« RHConnect Lite »**. **Aucun** champ « Search or type command... », **aucun** badge `⌘ K`.
-- En-tête mobile (largeur < 1024 px) : logo clair/sombre avec `alt="RHConnect Lite"`, dimensions 140×26.
-- Sidebar : logo `alt="RHConnect Lite"` et des entrées fusionnées :
+- En-tête desktop et mobile : logo `rhconnect-lite.png` (`alt="RHConnect Lite"`), hauteur 32 px (28 px sur mobile), sans texte séparé.
+- Sidebar : même logo (`alt="RHConnect Lite"`), hauteur 36 px déployée, 24 px repliée ; des entrées fusionnées :
   - `Employés` → `/employes` (icône utilisateur), reste surlignée sur `/employes/liste` ;
   - `Postes` → `/postes` (icône boîte), reste surlignée sur `/postes/liste` ;
   - `Paramètres` → `/parametres` (icône engrenage, Admin uniquement).
@@ -141,16 +140,16 @@ console.log({
 });
 ```
 
-Contrôle des fichiers SVG (à exécuter depuis l'origine locale affichée par Wrangler) :
+Contrôle des fichiers d'identité visuelle (à exécuter depuis l'origine locale affichée par Wrangler) :
 
 ```js
-for (const f of ["logo.svg", "logo-dark.svg", "auth-logo.svg"]) {
-  const svg = await (await fetch(`/images/logo/${f}`)).text();
-  console.log(f, svg.includes("RHConnect Lite"), /TailAdmin/.test(svg));
+for (const f of ["/images/logo/rhconnect-lite.png", "/favicon.ico", "/favicon.png", "/apple-touch-icon.png"]) {
+  const r = await fetch(f, { cache: "no-store" });
+  console.log(f, r.status, r.headers.get("content-type"));
 }
 ```
 
-Attendu : `true, false` pour les trois fichiers.
+Attendu : `200` pour les quatre fichiers.
 
 ---
 
@@ -392,7 +391,7 @@ Uniquement si vous voulez contrôler visuellement l'écran de blocage global (`G
 | 3 | Wizard : stepper, compte de service, succès | Icônes SVG, pas de `✓`/`⚠️` | ☐ |
 | 4 | Header desktop/mobile | `RHConnect Lite`, ni recherche ni `⌘ K` | ☐ |
 | 5 | Sidebar | Entrées `Employés` et `Postes` fusionnées, `Paramètres` juste au-dessus de la déconnexion, logo qui actualise la page | ☐ |
-| 6 | SVG logo clair/sombre/auth | Wordmark `RHConnect Lite`, pas de TailAdmin | ☐ |
+| 6 | Logo unique `rhconnect-lite.png` | Wordmark `RHConnect Lite`, favicon et icônes PWA dérivés, pas de TailAdmin | ☐ |
 | 7 | `/employes` | 1 formulaire, 0 tableau | ☐ |
 | 8 | `/employes/liste` | 0 formulaire, 1 tableau, 1 seul item actif | ☐ |
 | 9 | Création + badge | QR seul, aucun code d'activation, bouton « Copier l'image » | ☐ |

@@ -66,12 +66,13 @@ const AppSidebar: React.FC = () => {
           aria-label="Actualiser la page courante"
           title="Actualiser la page"
         >
-          <img src="/icons/icon-192.png" alt="RHConnect Lite" width={36} height={36} className="rounded-lg" />
-          {ouvert && (
-            <span className="text-base font-semibold text-gray-900 dark:text-white">
-              RHConnect Lite
-            </span>
-          )}
+          <img
+            src="/images/logo/rhconnect-lite.png"
+            alt="RHConnect Lite"
+            width={261}
+            height={135}
+            className={`w-auto ${ouvert ? "h-9" : "h-6"}`}
+          />
         </button>
       </div>
 
