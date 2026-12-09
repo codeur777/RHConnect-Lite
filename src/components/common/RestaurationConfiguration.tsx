@@ -317,8 +317,8 @@ export default function RestaurationConfiguration({ ouvert, onFermer }: Props) {
                 Partir d'une ancienne configuration
               </h2>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Importez le fichier <code>presence-local.db</code> exporté depuis
-                Paramètres → Sauvegarde locale, puis validez le Google Sheet et la base.
+                Importez un fichier <code>presence-local.db</code> existant (exporté
+                auparavant), puis validez le Google Sheet et la base.
               </p>
             </div>
             <button
@@ -378,7 +378,7 @@ export default function RestaurationConfiguration({ ouvert, onFermer }: Props) {
                 <span className="mt-1 text-xs text-gray-500 dark:text-gray-400">
                   {fichier
                     ? `${Math.max(1, Math.round(fichier.size / 1024))} Ko · cliquez pour changer de fichier`
-                    : "Fichier exporté depuis Paramètres → Sauvegarde locale"}
+                    : "Fichier de sauvegarde `presence-local.db`"}
                 </span>
                 <input
                   ref={champFichier}

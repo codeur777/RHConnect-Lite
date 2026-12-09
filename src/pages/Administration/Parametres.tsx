@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import ParametresGate from "../../components/pointage/ParametresGate";
 import { useToast } from "../../context/toast";
 import { ChevronLeftIcon, DownloadIcon } from "../../icons";
 import { reinitialiserBiometrie, listerEtatsBiometries } from "../../lib/biometrie";
-import { exporterBase, importerBase, query } from "../../lib/db";
+import { query } from "../../lib/db";
 import {
   enregistrerConfigurationAgent,
   lireConfigurationAgent,
@@ -13,7 +13,6 @@ import {
   type EtatAgent,
 } from "../../lib/empreinte";
 import { exporterPointagesXlsx } from "../../lib/export";
-import { reinitialiserJetonInstallation } from "../../lib/installation";
 import { etatSynchronisation, synchroniserMaintenant } from "../../lib/sync";
 
 interface EmployeLigne {
@@ -59,8 +58,6 @@ export default function Parametres() {
   const [journal, setJournal] = useState<JournalLigne[]>([]);
   const [occupeSync, setOccupeSync] = useState(false);
   const [employeAReinitialiser, setEmployeAReinitialiser] = useState<EmployeLigne | null>(null);
-  const [baseARestaurer, setBaseARestaurer] = useState<File | null>(null);
-  const champBase = useRef<HTMLInputElement>(null);
 
   function notifier(texte: string) {
     if (/impossible|erreur|refus|échec|invalide/i.test(texte)) toast.erreur(texte);
@@ -162,51 +159,13 @@ export default function Parametres() {
     }
   }
 
-  async function sauvegarderBase() {
-    try {
-      const octets = await exporterBase();
-      const url = URL.createObjectURL(new Blob([octets], { type: "application/x-sqlite3" }));
-      const lien = document.createElement("a");
-      lien.href = url;
-      lien.download = `presence-local-${new Date().toISOString().slice(0, 10)}.db`;
-      document.body.appendChild(lien);
-      lien.click();
-      lien.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notifier("Sauvegarde de presence-local.db téléchargée.");
-    } catch (erreur) {
-      toast.erreur(`Sauvegarde impossible : ${String(erreur)}`);
-    }
-  }
-
-  async function restaurerBase() {
-    const fichier = baseARestaurer;
-    if (!fichier) return;
-    try {
-      await importerBase(new Uint8Array(await fichier.arrayBuffer()));
-      reinitialiserJetonInstallation();
-      notifier("Base restaurée. Rechargez la page pour repartir de la sauvegarde.");
-      await actualiser();
-    } catch (erreur) {
-      toast.erreur(`Restauration impossible : ${String(erreur)}`);
-    } finally {
-      setBaseARestaurer(null);
-      if (champBase.current) champBase.current.value = "";
-    }
-  }
-
-  const annulerRestoration = () => {
-    setBaseARestaurer(null);
-    if (champBase.current) champBase.current.value = "";
-  };
-
   return (
     <div className="space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Paramètres du poste</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Configuration, synchronisation, agent d'empreinte et sauvegarde locale.
+            Configuration, synchronisation, agent d'empreinte et biométrie.
           </p>
         </div>
         {autorise && (
@@ -338,10 +297,9 @@ export default function Parametres() {
               « Enregistrer la biométrie ».
             </p>
             <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-              La clé de chiffrement biométrique reste dans ce navigateur (IndexedDB) et n'est pas
-              incluse dans <code>presence-local.db</code>. Après restauration sur un autre poste ou
-              effacement des données du site, les modèles apparaissent « illisibles » : réinitialisez
-              puis ré-enrôlez l'employé.
+              La clé de chiffrement biométrique reste dans ce navigateur (IndexedDB). Après
+              effacement des données du site ou changement de navigateur, les modèles apparaissent
+              « illisibles » : réinitialisez puis ré-enrôlez l'employé.
             </p>
             <ul className="mt-4 divide-y divide-gray-200 dark:divide-gray-700">
               {employes.map(employe => (
@@ -397,31 +355,6 @@ export default function Parametres() {
           </section>
 
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
-            <h2 className="font-semibold text-gray-900 dark:text-white">Sauvegarde locale</h2>
-            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Le fichier `presence-local.db` contient la configuration du poste, les employés et les pointages.
-              Conservez-le hors du poste : changer de domaine rend la base OPFS inaccessible sans restauration.
-            </p>
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={sauvegarderBase}
-                className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200"
-              >
-                <DownloadIcon className="size-4" aria-hidden="true" />
-                Télécharger la base
-              </button>
-              <input
-                ref={champBase}
-                type="file"
-                accept=".db,application/x-sqlite3"
-                onChange={evenement => setBaseARestaurer(evenement.target.files?.[0] ?? null)}
-                className="max-w-xs text-xs text-gray-600 dark:text-gray-300"
-              />
-            </div>
-          </section>
-
-          <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
             <h2 className="font-semibold text-gray-900 dark:text-white">Journal d'audit (20 derniers événements)</h2>
             <ul className="mt-3 divide-y divide-gray-200 text-xs dark:divide-gray-700">
               {journal.map(ligne => (
@@ -449,15 +382,6 @@ export default function Parametres() {
         confirmation="Réinitialiser"
         onConfirmer={reinitialiser}
         onAnnuler={() => setEmployeAReinitialiser(null)}
-      />
-
-      <ConfirmDialog
-        ouvert={baseARestaurer !== null}
-        titre="Restaurer la sauvegarde"
-        message="Remplacer toute la base locale par ce fichier ? Les données actuelles seront perdues."
-        confirmation="Remplacer la base"
-        onConfirmer={restaurerBase}
-        onAnnuler={annulerRestoration}
       />
     </div>
   );

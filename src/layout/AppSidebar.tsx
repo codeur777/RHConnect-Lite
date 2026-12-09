@@ -58,14 +58,7 @@ const AppSidebar: React.FC = () => {
       onMouseLeave={() => setIsHovered(false)}
     >
       <div className={`py-8 flex ${ouvert ? "justify-start" : "lg:justify-center"}`}>
-        {/* Le logo actualise la page courante : il ne quitte jamais l'écran en cours. */}
-        <button
-          type="button"
-          onClick={() => window.location.reload()}
-          className="flex items-center gap-2"
-          aria-label="Actualiser la page courante"
-          title="Actualiser la page"
-        >
+        <div className="flex items-center gap-2">
           <img
             src="/images/logo/rhconnect-lite.png"
             alt="RHConnect Lite"
@@ -73,7 +66,7 @@ const AppSidebar: React.FC = () => {
             height={135}
             className={`w-auto ${ouvert ? "h-9" : "h-6"}`}
           />
-        </button>
+        </div>
       </div>
 
       <div className="flex flex-col overflow-y-auto duration-300 ease-linear no-scrollbar">

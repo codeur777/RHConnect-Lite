@@ -88,9 +88,9 @@ Ouvrir l'URL affichée par Wrangler (`http://localhost:8787/configurer`) en fen�
 
 ### 2.1 Restauration d'une ancienne configuration
 
-Depuis un poste déjà configuré, exporter la base via **Paramètres → Sauvegarde
-locale → Télécharger la base**, puis ouvrir un navigateur privé sur
-`/configurer`.
+Depuis un poste déjà configuré, se procurer un fichier `presence-local.db`
+exporté auparavant (l'application n'expose plus d'export manuel), puis ouvrir
+un navigateur privé sur `/configurer`.
 
 | Étape | Action | Résultat attendu |
 |---|---|---|
@@ -118,13 +118,13 @@ Attendu : redirection vers **`/employes`** (le formulaire d'ajout), nom de l'Adm
 
 Sur une page connectée (`/employes`, `/postes`, `/pointage`) :
 
-- En-tête desktop et mobile : logo `rhconnect-lite.png` (`alt="RHConnect Lite"`), hauteur 32 px (28 px sur mobile), sans texte séparé.
-- Sidebar : même logo (`alt="RHConnect Lite"`), hauteur 36 px déployée, 24 px repliée ; des entrées fusionnées :
+- En-tête desktop et mobile : **aucun logo** (barre d'outils uniquement).
+- Sidebar : logo `rhconnect-lite.png` (`alt="RHConnect Lite"`), hauteur 36 px déployée, 24 px repliée ; des entrées fusionnées :
   - `Employés` → `/employes` (icône utilisateur), reste surlignée sur `/employes/liste` ;
   - `Postes` → `/postes` (icône boîte), reste surlignée sur `/postes/liste` ;
   - `Paramètres` → `/parametres` (icône engrenage, Admin uniquement).
 - Aucune occurrence de `TailAdmin` dans l'en-tête ni la sidebar.
-- Cliquer sur le logo de la sidebar ou de l'en-tête : la page courante est **actualisée** (même URL), sans retour à l'accueil public.
+- Le logo de la sidebar, celui de la page de connexion et celui de l'accueil du pointage sont **non cliquables** : aucun `a`, aucun `button`, aucun rechargement au clic.
 - Cliquer « Se déconnecter » : une **modale** « Se déconnecter ? » s'ouvre (`role="dialog"`). « Annuler » garde la session ; confirmer redirige vers l'écran de pointage public `/`. Aucune fenêtre native du navigateur.
 
 Contrôle dans la console du navigateur :
@@ -253,10 +253,9 @@ Cliquer **« Paramètres / Administration »** :
 Depuis la sidebar, ouvrir **`/parametres`** (le gate de la page reste actif) :
 
 - Le gate `Accès Admin` s'affiche dans la page : saisir `admin.test@rhcl.local` / `TestAdmin2026`.
-- Sections attendues : « Poste configuré », « Synchronisation Google Sheets », « Agent d'empreinte », « Réinitialisation biométrique », « Sauvegarde locale », « Journal d'audit ».
-- « Exporter les pointages (.xlsx) » et « Télécharger la base » portent l'icône de téléchargement, sans `⬇️`. L'export contient uniquement les pointages locaux (Matricule, Employé, Poste, Type, Méthode, Identité, Statut, ID, Synchronisé le) : aucun code client, ni dans le fichier ni dans son nom. Le même bouton existe sur `/pointages`.
+- Sections attendues : « Poste configuré », « Synchronisation Google Sheets », « Agent d'empreinte », « Réinitialisation biométrique », « Journal d'audit ». **Aucune** section de sauvegarde/export de la base.
+- « Exporter les pointages (.xlsx) » porte l'icône de téléchargement, sans `⬇️`. L'export contient uniquement les pointages locaux (Matricule, Employé, Poste, Type, Méthode, Identité, Statut, ID, Synchronisé le) : aucun code client, ni dans le fichier ni dans son nom. Le même bouton existe sur `/pointages`.
 - Cliquer « Réinitialiser » sur Marie : modale « Réinitialiser la biométrie », **pas** de `window.confirm`. Annuler d'abord (Échap ou bouton), puis confirmer : les modèles visage/empreinte sont supprimés et la liste affiche à nouveau les deux modalités comme absentes. Aucun nouveau code n'est généré ; le ré-enrôlement se fait depuis la liste des employés.
-- Sélectionner un fichier `.db` : modale « Restaurer la sauvegarde », **pas** de `window.confirm`. Annuler d'abord, puis confirmer.
 
 ```js
 ({
@@ -389,8 +388,8 @@ Uniquement si vous voulez contrôler visuellement l'écran de blocage global (`G
 | 1 | Build / lint | OK, 0 erreur lint | ☐ |
 | 2 | `npm run cloudflare:dev` | Wrangler et D1 locale prêts, aucun code de test | ☐ |
 | 3 | Wizard : stepper, compte de service, succès | Icônes SVG, pas de `✓`/`⚠️` | ☐ |
-| 4 | Header desktop/mobile | `RHConnect Lite`, ni recherche ni `⌘ K` | ☐ |
-| 5 | Sidebar | Entrées `Employés` et `Postes` fusionnées, `Paramètres` juste au-dessus de la déconnexion, logo qui actualise la page | ☐ |
+| 4 | Header desktop/mobile | Aucun logo, ni recherche ni `⌘ K` | ☐ |
+| 5 | Sidebar | Entrées `Employés` et `Postes` fusionnées, `Paramètres` juste au-dessus de la déconnexion, logo non cliquable | ☐ |
 | 6 | Logo unique `rhconnect-lite.png` | Wordmark `RHConnect Lite`, favicon et icônes PWA dérivés, pas de TailAdmin | ☐ |
 | 7 | `/employes` | 1 formulaire, 0 tableau | ☐ |
 | 8 | `/employes/liste` | 0 formulaire, 1 tableau, 1 seul item actif | ☐ |

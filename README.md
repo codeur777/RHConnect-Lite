@@ -22,7 +22,6 @@ une API Cloudflare Workers. Aucun code client n'est saisi par l'utilisateur.
 - Pointage badge écrit en orange dans le classeur jusqu'à la décision Admin.
 - Validation / rejet Admin : comparaison photo de référence / capture, nettoyage de la ligne et du local.
 - Gestion des employés, des postes et des notifications.
-- Sauvegarde et restauration manuelles de la base locale.
 - PWA installable, fonctionne hors connexion.
 
 ## Stack
@@ -53,7 +52,7 @@ npm run cloudflare:deploy       # build + déploiement
 
 | Élément | Fichier | Usage |
 | --- | --- | --- |
-| Logo | `public/images/logo/rhconnect-lite.png` | En-tête, sidebar et page de connexion |
+| Logo | `public/images/logo/rhconnect-lite.png` | Sidebar, page de connexion et accueil du pointage (non cliquable) |
 | Favicon | `public/favicon.ico` (16/32/48) et `public/favicon.png` (48) | Onglet du navigateur |
 | Icône Apple | `public/apple-touch-icon.png` (180) | Écran d'accueil iOS |
 | Icônes PWA | `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png` | Manifeste et application installée |
@@ -65,8 +64,13 @@ Les fichiers sources fournis sont conservés hors du build, dans `design/` :
 
 Les fichiers dérivés sont générés à partir de la même zone de dessin (261 × 135 px), redimensionnée
 avec `System.Drawing` (HighQualityBicubic). Pour changer le logo : remplacer les fichiers dérivés
-ci-dessus, puis **incrémenter `CACHE` dans `public/sw.js`** (`rhconnect-lite-v13` → `v14`) afin que
-les anciennes icônes ne restent pas en cache.
+ci-dessus, puis **incrémenter `CACHE` dans `public/sw.js`** (par exemple
+`rhconnect-lite-v14` → `v15`) afin que les anciennes icônes ne restent pas en cache.
+
+Les liens d'icônes de `index.html` et du manifeste portent un paramètre `?v=2` : l'incrémenter
+(`v=3`, `v=4`…) à chaque nouveau visuel pour forcer les navigateurs à recharger le favicon. Un
+raccourci créé sur PC conserve l'ancienne icône (Windows la copie à sa création) : supprimer puis
+recréer le raccourci après avoir rechargé le site, ou vider le cache d'icônes de Windows.
 
 ## Documentation
 

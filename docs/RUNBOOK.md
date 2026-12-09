@@ -110,9 +110,11 @@ $rep.Headers['Cache-Control']   # no-store
 
 ## 6. Sauvegarde et restauration
 
-**Préventif** : ⚙️ → `⬇️ Télécharger la base` puis archiver `presence-local-AAAA-MM-JJ.db` hors du poste. Il contient licence, comptes, biométrie chiffrée et pointages.
-
-**Restauration** : ⚙️ → `Choisir un fichier` → confirmer → recharger la page. Vérifier employés, pointages, licence.
+**Préventif** : l'application n'expose plus d'export manuel de la base locale
+depuis les Paramètres. Pour migrer une installation existante, utiliser
+**`/configurer` → « Partir d'une ancienne configuration ? »** avec un fichier
+`presence-local.db` déjà exporté : l'import remplace la base, vérifie sa
+conformité et teste l'écriture Google Sheets avant de réactiver le poste.
 
 Côté serveur, sauvegarder ensemble :
 

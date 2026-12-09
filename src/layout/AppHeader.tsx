@@ -65,22 +65,6 @@ const AppHeader: React.FC = () => {
           </button>
 
           <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="flex items-center gap-2 lg:hidden"
-            aria-label="Actualiser la page courante"
-            title="Actualiser la page"
-          >
-            <img
-              src="/images/logo/rhconnect-lite.png"
-              alt="RHConnect Lite"
-              width={261}
-              height={135}
-              className="h-7 w-auto"
-            />
-          </button>
-
-          <button
             onClick={toggleApplicationMenu}
             className="flex items-center justify-center w-10 h-10 text-gray-700 rounded-lg z-30 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:hidden"
             aria-label="Afficher les options de l'en-tête"
@@ -99,22 +83,6 @@ const AppHeader: React.FC = () => {
                 fill="currentColor"
               />
             </svg>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="hidden items-center gap-2 lg:flex"
-            aria-label="Actualiser la page courante"
-            title="Actualiser la page"
-          >
-            <img
-              src="/images/logo/rhconnect-lite.png"
-              alt="RHConnect Lite"
-              width={261}
-              height={135}
-              className="h-8 w-auto"
-            />
           </button>
         </div>
         <div

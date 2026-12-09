@@ -64,8 +64,8 @@
 
 - **Export serveur** : `GET /api/client/export?code=CODE` renvoie les A:H déjà écrites dans le Sheet.
 - **Export navigateur** : bouton `⬇️ Exporter (.xlsx)` du ⚙️ → ExcelJS → `pointages-CODE-AAAA-MM-JJ.xlsx`. Repli sur la base locale si le serveur est injoignable.
-- **Sauvegarde** : `⬇️ Télécharger la base` → `presence-local-AAAA-MM-JJ.db` (contient licence, comptes, biométrie chiffrée, pointages).
-- **Restauration** : `Choisir un fichier` → confirmation → `importerBase()`. **Changer de domaine rend l'OPFS précédent inaccessible** : exporter puis importer avant toute migration d'origine.
+- **Sauvegarde** : l'export manuel `.db` a été retiré de l'interface ; l'import d'un fichier `presence-local-AAAA-MM-JJ.db` existant reste disponible via `Partir d'une ancienne configuration ?`.
+- **Restauration** : `Partir d'une ancienne configuration ?` → fichier → validation du Sheet → `importerBase()`. **Changer de domaine rend l'OPFS précédent inaccessible** : importer le fichier avant toute migration d'origine.
 
 ---
 

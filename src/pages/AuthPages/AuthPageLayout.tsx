@@ -1,6 +1,5 @@
 import React from "react";
 import GridShape from "../../components/common/GridShape";
-import { Link } from "react-router";
 import ThemeTogglerTwo from "../../components/common/ThemeTogglerTwo";
 
 export default function AuthLayout({
@@ -17,11 +16,7 @@ export default function AuthLayout({
             {/* <!-- ===== Common Grid Shape Start ===== --> */}
             <GridShape />
             <div className="flex flex-col items-center max-w-xs">
-              <Link
-                to="/"
-                aria-label="RHConnect Lite"
-                className="mb-6 block rounded-2xl bg-white px-6 py-4 shadow-lg"
-              >
+              <div className="mb-6 rounded-2xl bg-white px-6 py-4 shadow-lg">
                 <img
                   width={261}
                   height={135}
@@ -29,7 +24,7 @@ export default function AuthLayout({
                   alt="RHConnect Lite"
                   className="h-20 w-auto"
                 />
-              </Link>
+              </div>
               <p className="text-center text-gray-400 dark:text-white/60">
                 Pointage local et synchronisation vers Google Sheets.
               </p>

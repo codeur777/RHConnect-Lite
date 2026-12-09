@@ -277,7 +277,7 @@ supprime `ETag` et `Last-Modified` pour empêcher toute revalidation future.
 | Limite hors connexion | **50 pointages non synchronisés** : au-delà, l’écran de pointage se bloque jusqu’à une synchronisation réussie. |
 | Anti-triche | L’horloge du poste ne peut pas reculer de plus de 5 minutes par rapport à la dernière heure serveur connue. |
 | Après extinction du PC ? | **Oui**, la base OPFS est sur disque : elle survit à la fermeture du navigateur et au redémarrage du poste. |
-| Risque restant | L’application demande `navigator.storage.persist()`. Si Chrome refuse (poste peu utilisé, stockage très bas), la base locale peut être évincée. Sauvegarde : export/import du fichier `.db` dans **Paramètres**. |
+| Risque restant | L'application demande `navigator.storage.persist()`. Si Chrome refuse (poste peu utilisé, stockage très bas), la base locale peut être évincée. L'application n'expose plus d'export manuel `.db` : conservez la PWA installée et un profil navigateur stable. |
 
 Vérification manuelle :
 
