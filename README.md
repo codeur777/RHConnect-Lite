@@ -22,7 +22,7 @@ une API Cloudflare Workers. Aucun code client n'est saisi par l'utilisateur.
 - Pointage badge écrit en orange dans le classeur jusqu'à la décision Admin.
 - Validation / rejet Admin : comparaison photo de référence / capture, nettoyage de la ligne et du local.
 - Gestion des employés, des postes et des notifications.
-- Sauvegarde automatique quotidienne de la base locale.
+- Sauvegarde et restauration manuelles de la base locale.
 - PWA installable, fonctionne hors connexion.
 
 ## Stack
@@ -58,7 +58,7 @@ npm run cloudflare:deploy       # build + déploiement
 | Icône Apple | `public/apple-touch-icon.png` (180) | Écran d'accueil iOS |
 | Icônes PWA | `public/icons/icon-192.png`, `icon-512.png`, `icon-maskable-512.png` | Manifeste et application installée |
 
-Les fichiers sources fournis sont conservés dans `public/images/` :
+Les fichiers sources fournis sont conservés hors du build, dans `design/` :
 
 - `LOGO_RH_CONNECT2.png` (logo, fond transparent) ;
 - `LOGO_RH_CONNECT2.jpg.jpeg` (favicon, fond blanc).
