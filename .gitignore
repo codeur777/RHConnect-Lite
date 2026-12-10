@@ -36,3 +36,6 @@ RHConnectAgent/agent-token.txt
 .dev.vars
 worker/import-comptes.sql
 worker/import-registre.sql
+
+# Documentation interne : conservée sur le poste, jamais poussée sur GitHub
+docs/
