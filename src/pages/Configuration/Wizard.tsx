@@ -225,12 +225,14 @@ export default function Wizard() {
 
   if (dejaInstalle && etape !== 3) {
     return (
-      <div className="mx-auto max-w-xl rounded-xl bg-white p-8 text-center shadow dark:bg-gray-900">
-        <h1 className="text-xl font-bold text-gray-900 dark:text-white">Poste déjà configuré</h1>
-        <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
-          Ce poste possède déjà sa configuration Google Sheet et un compte Admin. Aucune nouvelle
-          installation n'est possible sans effacement préalable des données locales.
-        </p>
+      <div className="flex min-h-screen items-center justify-center bg-gray-100 p-4 text-gray-900 dark:bg-gray-950 dark:text-white">
+        <div className="w-full max-w-xl rounded-xl bg-white p-8 text-center shadow dark:bg-gray-900">
+          <h1 className="text-xl font-bold text-gray-900 dark:text-white">Poste déjà configuré</h1>
+          <p className="mt-3 text-sm text-gray-500 dark:text-gray-400">
+            Ce poste possède déjà sa configuration Google Sheet et un compte Admin. Aucune nouvelle
+            installation n'est possible sans effacement préalable des données locales.
+          </p>
+        </div>
       </div>
     );
   }

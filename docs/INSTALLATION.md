@@ -222,15 +222,11 @@ Le SDK fabricant n'est pas fourni : déposer son module et renseigner `RHCL_FING
 
 ---
 
-## 7. Origine et sauvegarde
+## 7. Origine du poste
 
-Changer de domaine rend la base OPFS existante inaccessible. Avant toute migration :
-
-1. se procurer un fichier `presence-local-*.db` exporté auparavant (l'application
-   n'expose plus d'export manuel depuis les Paramètres) ;
-2. installer la PWA sur la nouvelle origine ;
-3. sur `/configurer`, ouvrir `Partir d'une ancienne configuration ?` puis
-   restaurer le fichier ;
-4. recharger la page, vérifier employés + pointages + licence.
+La base locale (OPFS) est liée à l'origine et au profil du navigateur. Changer de domaine,
+réinstaller la PWA ou effacer les données du site rend la base existante inaccessible ;
+l'application n'expose ni export ni import de cette base. Vérifier donc l'origine définitive
+**avant** la mise en service et conserver un profil navigateur stable.
 
 Côté serveur, sauvegarder régulièrement `server/data/registre.db` **et** `server/data/keys/`. Perdre la clé privée impose de réémettre toutes les licences.

@@ -131,7 +131,7 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 **À faire**
 1. Renommer le paquet `rhconnect-lite`, nettoyer `src/App.tsx` (retirer les pages démo Charts/Calendar/UiElements), garder le layout admin.
 2. Ajouter `vite-plugin-pwa` : `manifest.webmanifest`, icônes 192/512/maskable, `sw.js` avec précache des fichiers WASM/Worker, stratégie réseau-d'abord pour l'HTML et cache-d'abord pour le statique.
-3. Ajouter `@sqlite.org/sqlite-wasm` et copier `index.mjs` + `sqlite3.wasm` dans `public/vendor/sqlite/`. Créer `src/workers/sqlite-worker.js` (OPFS SAHPool, `/presence-local.db`, schema ci-dessus, actions `init/query/run/exec/exportFile/importFile`).
+3. Ajouter `@sqlite.org/sqlite-wasm` et copier `index.mjs` + `sqlite3.wasm` dans `public/vendor/sqlite/`. Créer `src/workers/sqlite-worker.js` (OPFS SAHPool, `/presence-local.db`, schema ci-dessus, actions `init/query/run/exec/transaction/vider`).
 4. Créer `src/lib/db.ts` (wrapper Promise du Worker, conservant une API simple) et `src/lib/licence.ts` :
    - `verifierCode(code)` → appel `GET /api/licence?code=...` ;
    - `verifierSignature(charge, signature, clePublique)` via `crypto.subtle.verify('Ed25519', …)` ;
@@ -217,12 +217,12 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 2. Révalidation de la licence au lancement + toutes les heures. Le contrôle des **14 jours** est fait **avant** toute synchronisation (sinon un ping masquerait le blocage) ; écran total, y compris le ⚙️, jusqu'à réactivation signée côté plateforme.
 3. Anti-triche complet : signature Ed25519 épinglée, `date_max_vue`, `heure_serveur_sync`, compteur de non-synchronisés (50 max), refus si horloge locale en retard de plus de 5 min.
 4. Export **Excel** ExcelJS (`.xlsx`) avec repli local hors ligne + `GET /api/client/export` pour les lignes déjà synchronisées.
-5. Sauvegarde/restauration de `presence-local.db` et journal d'audit consultable dans le ⚙️.
+5. Journal d'audit consultable dans le ⚙️.
 6. Déploiement HTTPS, en-têtes COOP/COEP, **aucune réponse 304** sur le worker SQLite/WASM (`vite.config.ts` en dev/preview, Worker Cloudflare en production) — voir `docs/09-CLOUDFLARE.md`.
 
 **Fichiers** : `src/lib/{sync,export,licence,pointages}.ts`, `server/{server.js,store.js,sheets.js,licence.js}`, `vite.config.ts`, `public/sw.js`, `worker/`, `docs/{09-CLOUDFLARE.md,05-ETAPE-5.md,INSTALLATION.md,RUNBOOK.md,GUIDE-SHEETS.md}`.
 
-**✅ Critère de validation** : vérifié en mode `RHCL_SHEETS_TEST=1` (pas de classeur Google réel disponible ici) — file → A:H, déduplication, injection neutralisée, statut métier accepté/refusé, blocage 14 jours puis réactivation signée, export `.xlsx` conforme, sauvegarde/restauration, `crossOriginIsolated = true` et worker en `200`.
+**✅ Critère de validation** : vérifié en mode `RHCL_SHEETS_TEST=1` (pas de classeur Google réel disponible ici) — file → A:H, déduplication, injection neutralisée, statut métier accepté/refusé, blocage 14 jours puis réactivation signée, export `.xlsx` conforme, `crossOriginIsolated = true` et worker en `200`.
 
 ---
 
@@ -258,7 +258,7 @@ Signée en **Ed25519**, encodée `base64url` pour le transport. Vérifiable **ho
 ## 7. Limites à accepter et à documenter pour le client
 
 1. **HTTPS obligatoire** : PWA, OPFS et caméra ne fonctionnent pas en HTTP (sauf `localhost`).
-2. **Origine figée** : changer de domaine rend la base OPFS précédente inaccessible → export/import `.db` obligatoire.
+2. **Origine figée** : changer de domaine rend la base OPFS précédente inaccessible et l'application n'expose plus d'export/import `.db` : vérifier l'origine définitive avant mise en service.
 3. **Un seul onglet** de la PWA par poste (contrainte OPFS SAHPool).
 4. **Licence en ligne** : le registre doit rester joignable ; hors ligne, on utilise le dernier cache signé, mais pas au-delà de 14 jours.
 5. **Lecteur d'empreinte** : chaque marque a son SDK et ses templates ; prévoir un installateur par modèle et un ré-enrôlement lors d'un changement de lecteur.

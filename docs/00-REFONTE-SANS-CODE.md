@@ -15,32 +15,6 @@ code client, la licence Ed25519, le registre `clients` et les endpoints
 Aucun code n'est saisi, vérifié, stocké ou transmis. Il n'y a plus de blocage
 « licence », plus de réactivation par code et plus de préconfiguration par code.
 
-### Partir d'une ancienne configuration (restauration `.db`)
-
-L'écran `/configurer` propose en haut à droite **« Partir d'une ancienne
-configuration ? »**, y compris lorsque le poste est déjà configuré :
-
-1. l'utilisateur choisit un fichier `presence-local.db` exporté auparavant
-   (ou fourni par l'administrateur) ;
-2. l'application remplace la base locale, puis inspecte la configuration, le
-   compte Admin, les compteurs, les doublons et les liens entre les tables ;
-3. les champs Google Sheet (lien, onglet, type d'appareil) sont préremplis et
-   restent modifiables ;
-4. le bouton **« Tester le Google Sheet et restaurer »** vérifie réellement
-   l'écriture dans le classeur **et** la conformité de la base ;
-5. en cas de succès, le poste repasse à `etat_installation = installe`, le
-   journal est complété et l'application recharge `/` avec toutes ses
-   fonctionnalités. En cas d'échec, le poste reste en
-   `restauration_en_attente` : il ne peut pas être utilisé avant un test réussi.
-
-Tant que le test n'est pas validé, la base d'avant l'import est conservée en
-mémoire par le worker SQLite et peut être remise en place en abandonnant
-l'opération. Un rechargement du navigateur perd cette sauvegarde temporaire :
-la configuration déjà importée reste alors en attente et doit être reprise puis
-testée. La clé AES biométrique n'étant pas dans le `.db`, les modèles importés
-sur un autre navigateur sont signalés comme illisibles et devront être
-ré-enrôlés.
-
 L'employé est créé avec son nom, son e-mail et son poste, **sans mot de passe**
 et **sans biométrie obligatoire**. Il pointe avec le QR de son badge, puis avec
 le visage ou l'empreinte enregistrés par l'Admin. Seul le compte Admin possède
@@ -75,10 +49,10 @@ capteur biométrique de l'appareil (WebAuthn) n'est utilisé.
   seul un SDK de vivacité certifié (payant) irait plus loin.
 - Les modèles sont chiffrés en AES-GCM avec une clé non extractible conservée
   dans IndexedDB. Aucune image ni photo n'est stockée.
-- La clé **n'est pas incluse dans le fichier `presence-local.db`**. Restaurer la
-  base sur un autre navigateur via **« Partir d'une ancienne configuration ? »**,
-  changer d'origine (URL de preview Cloudflare, changement de domaine) ou
-  effacer les données du site rend les modèles illisibles.
+- La clé **n'est incluse dans aucun fichier de sauvegarde** : l'application
+  n'expose ni export ni import de la base locale. Changer d'origine (URL de
+  preview Cloudflare, changement de domaine), réinstaller la PWA ou effacer les
+  données du site rend les modèles illisibles.
 - L'application ne recrée jamais silencieusement une clé absente : les modèles
   concernés sont signalés « illisibles » (rouge) dans la liste, les paramètres
   et le pointage. L'Admin doit les réinitialiser puis ré-enrôler l'employé. Un

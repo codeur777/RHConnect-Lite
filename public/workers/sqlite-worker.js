@@ -17,21 +17,6 @@ let poolUtil = null;
 let db = null;
 let promesseInit = null;
 
-/* Sauvegarde en mémoire de la base précédente, utilisée pour annuler un import
-   de restauration tant que la vérification n'est pas terminée. */
-let snapshotRestauration = null;
-
-const ENTETE_SQLITE = "SQLite format 3\u0000";
-
-function estBaseSqlite(octets) {
-  if (!octets || octets.length < 100) return false;
-  let entete = "";
-  for (let index = 0; index < ENTETE_SQLITE.length; index += 1) {
-    entete += String.fromCharCode(octets[index]);
-  }
-  return entete === ENTETE_SQLITE;
-}
-
 const SCHEMA = `
   PRAGMA foreign_keys = ON;
 
@@ -267,24 +252,6 @@ function migrer() {
   });
 }
 
-/**
- * Ouvre la base importée, applique le schéma et les migrations, puis vérifie
- * son intégrité. Toute erreur remonte pour déclencher le retour au snapshot.
- */
-function ouvrirBaseImportee() {
-  db = new poolUtil.OpfsSAHPoolDb(NOM_BASE);
-  db.exec(SCHEMA);
-  migrerDepuisLicence();
-  migrer();
-
-  const integrite = db.selectObjects("PRAGMA integrity_check");
-  const resultat = String(integrite[0]?.integrity_check ?? "").toLowerCase();
-  if (integrite.length !== 1 || resultat !== "ok") {
-    throw new Error(`Base importée corrompue : ${resultat || "intégrité inconnue"}.`);
-  }
-  return db;
-}
-
 async function initialiser() {
   if (db) {
     return {
@@ -379,99 +346,6 @@ async function traiter(message) {
         }
         throw erreur;
       }
-    }
-
-    case "exportFile": {
-      await traiter({ action: "init" });
-      const octets = poolUtil.exportFile(NOM_BASE);
-      return { bytes: Array.from(octets), nom: "presence-local.db" };
-    }
-
-    case "importFile": {
-      const octets = new Uint8Array(params.bytes || []);
-      if (!octets.length) throw new Error("Fichier de base vide.");
-      if (!estBaseSqlite(octets)) {
-        throw new Error("Ce fichier n'est pas une sauvegarde SQLite valide (.db).");
-      }
-
-      await traiter({ action: "init" });
-
-      /* La première sauvegarde de la session sert de point de retour tant que
-         la restauration n'est pas validée par l'utilisateur. */
-      if (!snapshotRestauration) {
-        try {
-          snapshotRestauration = await poolUtil.exportFile(NOM_BASE);
-        } catch {
-          snapshotRestauration = null;
-        }
-      }
-
-      if (db) {
-        db.close();
-        db = null;
-      }
-
-      try {
-        await poolUtil.importDb(NOM_BASE, octets);
-        ouvrirBaseImportee();
-
-        /* Le poste ne doit pas être considéré comme installé avant le test
-           final du Google Sheet et de la conformité. */
-        if (params.marquerRestauration) {
-          db.exec({
-            sql: "INSERT INTO meta (cle, valeur) VALUES (?, ?) ON CONFLICT(cle) DO UPDATE SET valeur = excluded.valeur",
-            bind: ["etat_installation", "restauration_en_attente"],
-          });
-        }
-
-        return { ok: true, restaurationEnAttente: Boolean(params.marquerRestauration) };
-      } catch (erreur) {
-        if (db) {
-          try {
-            db.close();
-          } catch {
-            // La base sera remplacée juste après.
-          }
-          db = null;
-        }
-
-        try {
-          if (snapshotRestauration) {
-            await poolUtil.importDb(NOM_BASE, snapshotRestauration);
-          } else {
-            poolUtil.unlink(NOM_BASE);
-          }
-          ouvrirBaseImportee();
-        } catch (retour) {
-          throw new Error(
-            `${erreur.message || erreur} · Le retour à la base précédente a échoué : ${
-              retour.message || retour
-            }`,
-          );
-        }
-        throw erreur;
-      }
-    }
-
-    case "annulerImport": {
-      await traiter({ action: "init" });
-      if (!snapshotRestauration) {
-        throw new Error("Aucune sauvegarde temporaire à restaurer.");
-      }
-      const snapshot = snapshotRestauration;
-      if (db) {
-        db.close();
-        db = null;
-      }
-      await poolUtil.importDb(NOM_BASE, snapshot);
-      snapshotRestauration = null;
-      ouvrirBaseImportee();
-      return { ok: true };
-    }
-
-    case "confirmerImport": {
-      snapshotRestauration = null;
-      return { ok: true };
     }
 
     case "vider": {

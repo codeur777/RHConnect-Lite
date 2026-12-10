@@ -22,7 +22,6 @@
 | Contrôle 14 jours | `src/lib/licence.ts` (`estBloque()`) + `server/store.js` | écran total dès 14 jours sans connexion Sheets ; levée uniquement par réactivation signée ou écriture Sheets réussie |
 | Garde globale | `src/components/common/RequireRole.tsx` | contrôle licence **avant** toute synchronisation (un ping ne doit jamais masquer le blocage), puis sync au lancement / retour réseau ; écran total y compris `⚙️` |
 | Export Excel | `src/lib/export.ts` + `GET /api/client/export` | `.xlsx` A:H avec ExcelJS, source serveur prioritaire, repli local hors ligne |
-| Sauvegarde | `src/components/pointage/Parametres.tsx` + `public/workers/sqlite-worker.js` | export/import de `presence-local.db` via `exporterBase()` / `importerBase()` |
 | Journal d'audit | table `journal` (local) + table `journal` (serveur) |`licence_validee`, `sheets_connexion`, `sheets_sync_ok`, `sheets_sync_echec`, `export_serveur`, etc. (20 derniers événements affichés dans le ⚙️) |
 | Isolation OPFS | `vite.config.ts` | COOP `same-origin` + COEP `require-corp` ; plugin `sansRevalidation()` : aucune réponse `304` sur `/workers/` et `/vendor/sqlite/` |
 | Service worker | `public/sw.js` | cache `rhconnect-lite-v5`, `/api/` jamais mis en cache, enregistré seulement en production |
@@ -60,12 +59,11 @@
 
 ---
 
-## 4. Export et sauvegarde
+## 4. Export
 
 - **Export serveur** : `GET /api/client/export?code=CODE` renvoie les A:H déjà écrites dans le Sheet.
 - **Export navigateur** : bouton `⬇️ Exporter (.xlsx)` du ⚙️ → ExcelJS → `pointages-CODE-AAAA-MM-JJ.xlsx`. Repli sur la base locale si le serveur est injoignable.
-- **Sauvegarde** : l'export manuel `.db` a été retiré de l'interface ; l'import d'un fichier `presence-local-AAAA-MM-JJ.db` existant reste disponible via `Partir d'une ancienne configuration ?`.
-- **Restauration** : `Partir d'une ancienne configuration ?` → fichier → validation du Sheet → `importerBase()`. **Changer de domaine rend l'OPFS précédent inaccessible** : importer le fichier avant toute migration d'origine.
+- **Sauvegarde locale** : l'export/import du fichier `.db` a été retiré de l'application (aucun bouton dans les Paramètres, aucune restauration d'ancienne configuration). **Changer de domaine rend l'OPFS précédent inaccessible** : la base locale reste liée à l'origine et au profil du navigateur.
 
 ---
 
@@ -82,7 +80,6 @@
 | `Identité = '=SUM(1+1) …` | Stocké `'=SUM(1+1) …` dans le Sheet et l'export (apostrophe protectrice) |
 | `statut = 'en_attente'` | HTTP 400 `{"erreur":"pointage_invalide"}` |
 | Export `.xlsx` lu avec ExcelJS | En-têtes A:H exacts, statuts `present`/`absent`/`en_pause`, aucun `statut_sync` |
-| Sauvegarde/restauration `presence-local.db` (212 992 octets) | `importerBase()` OK, 2 utilisateurs / 2 pointages conservés après rechargement |
 | Isolation navigateur | `crossOriginIsolated = true`, `typeof SharedArrayBuffer = "function"`, worker 200, SQLite WASM 3.50.4 / OPFS SAHPool, aucune réponse `304` sur le worker |
 | `npm run build` / `npm run lint` | OK après nettoyage (0 erreur, 2 avertissements `react-refresh` hérités) |
 

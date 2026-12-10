@@ -104,17 +104,17 @@ $rep.Headers['Cache-Control']   # no-store
 - dev/preview : le plugin `sansRevalidation()` de `vite.config.ts` le fait automatiquement ;
 - incrémenter `CACHE` dans `public/sw.js` après tout changement du worker.
 
-**Contrainte OPFS SAHPool** : un seul onglet PWA par origine. Ouvrir un second onglet peut rendre la base inaccessible. Changer de domaine rend la base précédente invisible → export/import (§ 6).
+**Contrainte OPFS SAHPool** : un seul onglet PWA par origine. Ouvrir un second onglet peut rendre la base inaccessible. Changer de domaine rend la base précédente invisible et l'application n'expose plus d'export/import (§ 6).
 
 ---
 
 ## 6. Sauvegarde et restauration
 
-**Préventif** : l'application n'expose plus d'export manuel de la base locale
-depuis les Paramètres. Pour migrer une installation existante, utiliser
-**`/configurer` → « Partir d'une ancienne configuration ? »** avec un fichier
-`presence-local.db` déjà exporté : l'import remplace la base, vérifie sa
-conformité et teste l'écriture Google Sheets avant de réactiver le poste.
+L'application ne propose plus ni export ni import de la base locale (`presence-local.db`) :
+la copie automatique et la restauration d'ancienne configuration ont été retirées. La base
+OPFS reste liée à l'origine et au profil du navigateur ; changer de domaine, réinstaller la
+PWA ou effacer les données du site la rend inaccessible. Vérifier l'origine définitive avant
+la mise en service.
 
 Côté serveur, sauvegarder ensemble :
 

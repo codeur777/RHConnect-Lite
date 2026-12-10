@@ -27,7 +27,7 @@
   `biometries`, `pointages`, `sync_queue`, `journal`.
 - Actions du worker : `init`, `query`, `run`, `exec`, `transaction` (SAVEPOINT atomique),
   `exportFile`, `importFile`, `vider`.
-- `src/lib/db.ts` : wrapper Promise, `transaction()`, export/import de la base, `journaliser()`.
+- `src/lib/db.ts` : wrapper Promise, `transaction()`, `journaliser()`.
 - WASM servi depuis `public/vendor/sqlite/` : `sqlite3.mjs`, `sqlite3.wasm`,
   `sqlite3-opfs-async-proxy.js`.
 

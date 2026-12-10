@@ -86,24 +86,6 @@ Ouvrir l'URL affichée par Wrangler (`http://localhost:8787/configurer`) en fen�
 
 > Aucun code client, code d'activation ou licence n'est demandé pendant le wizard.
 
-### 2.1 Restauration d'une ancienne configuration
-
-Depuis un poste déjà configuré, se procurer un fichier `presence-local.db`
-exporté auparavant (l'application n'expose plus d'export manuel), puis ouvrir
-un navigateur privé sur `/configurer`.
-
-| Étape | Action | Résultat attendu |
-|---|---|---|
-| 1 | Cliquer « Partir d'une ancienne configuration ? » en haut à droite | La modale d'import s'ouvre ; le bouton est présent aussi sur l'écran « Poste déjà configuré ». |
-| 2 | Choisir le fichier `.db` puis « Importer et vérifier » | Le résumé s'affiche (Admin, employés, postes, badges, biométries, pointages) avec les champs Google Sheet préremplis. |
-| 3 | Modifier éventuellement le lien, l'onglet ou le type d'appareil, puis « Tester le Google Sheet et restaurer » | Le test écrit réellement dans le classeur et vérifie la base. En cas de succès, écran vert puis rechargement de `/`. |
-| 4 | Recommencer avec un fichier invalide ou un Sheet inaccessible | L'erreur est affichée ; le poste reste « Restauration en attente » et n'est pas utilisable. |
-| 5 | Fermer la modale après un import sans test | Une confirmation propose d'abandonner et de remettre la base d'avant l'import. |
-
-Attendu : aucun secret n'est affiché, les anomalies bloquantes (Admin absent,
-orphelins, doublons) empêchent le test, et les biométries provenant d'un autre
-navigateur sont listées comme illisibles sans bloquer la restauration.
-
 ---
 
 ## 3. Connexion Admin
