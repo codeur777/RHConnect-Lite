@@ -78,6 +78,19 @@ export function etapeIncrementerFile(): EtapeTransaction {
   };
 }
 
+/**
+ * Décrémente le compteur quand un pointage quitte la file sans jamais atteindre
+ * le Google Sheet (rejet Admin d'un pointage encore non synchronisé).
+ */
+export function etapeDecrementerFile(): EtapeTransaction {
+  return {
+    sql: `INSERT INTO meta (cle, valeur) VALUES ('compteur_non_sync', '0')
+          ON CONFLICT(cle) DO UPDATE SET valeur =
+            CAST(MAX(0, CAST(meta.valeur AS INTEGER) - 1) AS TEXT)`,
+    bind: [],
+  };
+}
+
 /** Lit l'état complet affiché dans le diagnostic et les paramètres. */
 export async function lireEtatPoste(): Promise<EtatPoste> {
   const [dateMaxVue, heureServeurSync, compteur, derniereConnexion] = await Promise.all([

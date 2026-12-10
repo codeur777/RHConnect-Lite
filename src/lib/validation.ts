@@ -1,32 +1,30 @@
 /**
  * Validation Admin des pointages badge.
  *
- * Le pointage a déjà été écrit dans Google Sheets en orange et volontairement
- * exclu de l'onglet « Synthèse ». L'Admin compare la photo de référence de
- * l'employé à la capture du passage, puis :
+ * La décision est appliquée immédiatement dans la base locale, puis mise en
+ * file (`validation_queue`) : elle est transmise au Google Sheet dès que la
+ * synchronisation redevient possible, même si l'Admin travaille hors connexion.
+ *
+ * Le pointage a déjà été (ou sera) écrit en orange et volontairement exclu de
+ * l'onglet « Synthèse ». L'Admin compare la photo de référence de l'employé à
+ * la capture du passage, puis :
  *   - valide : la ligne reprend sa couleur normale, le pointage entre dans la
  *     Synthèse et la capture locale est supprimée ;
  *   - rejette : la ligne Sheet et le pointage local sont supprimés, la capture
  *     disparaît et l'action est tracée dans le journal.
  */
 
-import { query, transaction, type EtapeTransaction } from "./db";
+import { transaction, type EtapeTransaction } from "./db";
 import type { Pointage } from "./employes";
-import { enTetesInstallation } from "./installation";
+import { etapeDecrementerFile } from "./etatPoste";
 import { statutMetier } from "./pointages";
+import { synchroniserMaintenant } from "./sync";
 
 export type ActionValidation = "valider" | "rejeter";
 
 export interface ResultatValidation {
   ok: boolean;
   message: string;
-}
-
-interface ReponseValidation {
-  ok?: boolean;
-  erreur?: string;
-  detail?: string;
-  mode?: string;
 }
 
 function deuxChiffres(valeur: number): string {
@@ -99,11 +97,17 @@ function etapesLocales(pointage: Pointage, action: ActionValidation): EtapeTrans
     ];
   }
 
-  /* Rejet : le pointage disparaît, ainsi que sa notification et sa capture. */
+  /* Rejet : le pointage disparaît, ainsi que sa notification et sa capture.
+     La ligne de synchronisation est retirée pour qu'un pointage jamais écrit
+     dans le classeur n'y apparaisse pas après coup. */
   return [
+    { sql: "DELETE FROM sync_queue WHERE pointage_id = ?", bind: [pointage.id] },
     { sql: "INSERT OR IGNORE INTO notifications_exclues (id) VALUES (?)", bind: [pointage.id] },
     { sql: "DELETE FROM notifications WHERE id = ?", bind: [pointage.id] },
     { sql: "DELETE FROM pointages WHERE id = ?", bind: [pointage.id] },
+    /* Un pointage jamais synchronisé ne libérera pas le compteur via un envoi
+       réussi : il faut le décrémenter ici pour ne pas saturer la file locale. */
+    ...(pointage.statut_sync !== "sync" ? [etapeDecrementerFile()] : []),
     {
       sql: `INSERT INTO journal (id, action, cible, detail, date)
             VALUES (?, 'pointage_rejete', ?, ?, ?)`,
@@ -118,8 +122,41 @@ function etapesLocales(pointage: Pointage, action: ActionValidation): EtapeTrans
 }
 
 /**
- * Envoie la décision au serveur puis met à jour la base locale.
- * Aucune suppression locale n'a lieu si le classeur n'a pas confirmé.
+ * Mise en file de la décision distante. La charge utile est figée ici : un rejet
+ * supprime le pointage local, il faut donc conserver de quoi rejouer l'appel.
+ */
+function etapesMiseEnFile(
+  pointage: Pointage,
+  action: ActionValidation,
+  dejaSynchronise: boolean,
+): EtapeTransaction {
+  return {
+    sql: `INSERT INTO validation_queue
+            (pointage_id, action, payload, pointage_sync, cree_le)
+          VALUES (?, ?, ?, ?, ?)
+          ON CONFLICT(pointage_id) DO UPDATE SET
+            action = excluded.action,
+            payload = excluded.payload,
+            pointage_sync = excluded.pointage_sync,
+            tentatives = 0,
+            dernier_erreur = '',
+            prochaine_tentative = NULL,
+            envoye_le = NULL`,
+    bind: [
+      pointage.id,
+      action,
+      JSON.stringify(payloadPointage(pointage)),
+      dejaSynchronise ? 1 : 0,
+      new Date().toISOString(),
+    ],
+  };
+}
+
+/**
+ * Applique la décision localement puis la met en file pour le Google Sheet.
+ * Aucun appel réseau n'est attendu : la synchronisation est déclenchée en
+ * arrière-plan si le navigateur se croit en ligne, sinon elle partira au retour
+ * du réseau (lancement, événement `online`, minuteur ou bouton manuel).
  */
 export async function traiterPointageAValider(
   pointage: Pointage,
@@ -128,43 +165,18 @@ export async function traiterPointageAValider(
   if (pointage.statut_validation !== "a_valider") {
     return { ok: false, message: "Ce pointage n'est pas en attente de validation." };
   }
-  if (pointage.statut_sync !== "sync") {
-    return {
-      ok: false,
-      message:
-        "Ce pointage n'est pas encore synchronisé : attendez la synchronisation avant de le valider.",
-    };
-  }
 
-  let reponse: Response;
+  const dejaSynchronise = pointage.statut_sync === "sync";
+
   try {
-    reponse = await fetch("/api/pointages/valider", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...(await enTetesInstallation()) },
-      body: JSON.stringify({
-        action,
-        pointage: payloadPointage(pointage),
-      }),
-    });
+    await transaction([
+      etapesMiseEnFile(pointage, action, dejaSynchronise),
+      ...etapesLocales(pointage, action),
+    ]);
   } catch (erreur) {
     return {
       ok: false,
-      message: `Serveur injoignable : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
-    };
-  }
-
-  const corps = (await reponse.json().catch(() => ({}))) as ReponseValidation;
-  if (!reponse.ok || !corps.ok) {
-    const detail = corps.detail || corps.erreur || `HTTP ${reponse.status}`;
-    return { ok: false, message: `Validation impossible : ${detail}` };
-  }
-
-  try {
-    await transaction(etapesLocales(pointage, action));
-  } catch (erreur) {
-    return {
-      ok: false,
-      message: `Classeur mis à jour, mais enregistrement local impossible : ${
+      message: `Enregistrement local impossible : ${
         erreur instanceof Error ? erreur.message : String(erreur)
       }`,
     };
@@ -175,19 +187,15 @@ export async function traiterPointageAValider(
     window.dispatchEvent(new Event("rhcl:notifications-modifiees"));
   }
 
+  if (typeof navigator === "undefined" || navigator.onLine) {
+    void synchroniserMaintenant({ declencheur: "validation" }).catch(() => undefined);
+  }
+
   return {
     ok: true,
     message:
       action === "valider"
-        ? `Pointage de ${pointage.prenom} ${pointage.nom} validé : ligne normalisée et ajoutée à la Synthèse.`
-        : `Pointage de ${pointage.prenom} ${pointage.nom} rejeté : ligne Sheet et capture supprimées.`,
+        ? `Pointage de ${pointage.prenom} ${pointage.nom} validé sur ce poste. La ligne du Google Sheet sera normalisée automatiquement.`
+        : `Pointage de ${pointage.prenom} ${pointage.nom} rejeté sur ce poste. La ligne du Google Sheet sera supprimée automatiquement.`,
   };
-}
-
-/** Pointages badge en attente, pour le compteur de la page Admin. */
-export async function compterPointagesAValider(): Promise<number> {
-  const lignes = await query<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM pointages WHERE statut_validation = 'a_valider'",
-  );
-  return Number(lignes[0]?.n) || 0;
 }

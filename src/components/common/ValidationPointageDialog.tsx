@@ -44,11 +44,10 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
 
   if (!pointage) return null;
 
-  const synchronise = pointage.statut_sync === "sync";
   const referenceAbsente = !pointage.photo_employe;
 
   const decider = async (action: ActionValidation) => {
-    if (!synchronise || occupe) return;
+    if (occupe) return;
     setOccupe(true);
     setErreur("");
     try {
@@ -104,10 +103,10 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
           </button>
         </div>
 
-        {!synchronise && (
-          <p className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
-            Ce pointage n'est pas encore synchronisé avec le Google Sheet. Attendez la
-            synchronisation avant de le valider ou de le rejeter.
+        {pointage.statut_sync !== "sync" && (
+          <p className="mt-4 rounded-lg border border-sky-300 bg-sky-50 px-4 py-3 text-sm font-medium text-sky-900 dark:border-sky-700 dark:bg-sky-950 dark:text-sky-100">
+            Ce pointage n'est pas encore écrit dans le Google Sheet. La décision est
+            enregistrée sur ce poste et sera transmise automatiquement avec la synchronisation.
           </p>
         )}
 
@@ -149,8 +148,9 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
 
         <p className="mt-4 flex items-start gap-2 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">
           <AlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          Comparez les visages. Valider normalise la ligne du Sheet, l'ajoute à la Synthèse et
-          supprime la capture locale. Rejeter supprime la ligne du Sheet et le pointage.
+          Comparez les visages. La décision s'applique immédiatement sur ce poste, même hors
+          connexion. Valider normalise la ligne du Sheet, l'ajoute à la Synthèse et supprime la
+          capture locale. Rejeter supprime la ligne du Sheet et le pointage.
         </p>
 
         {erreur && (
@@ -162,14 +162,14 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
         {confirmationRejet ? (
           <div className="mt-5 rounded-xl border border-red-300 bg-red-50 p-4 dark:border-red-800 dark:bg-red-950">
             <p className="text-sm font-medium text-red-900 dark:text-red-100">
-              Confirmer le rejet ? La ligne du Google Sheet et le pointage local seront
-              définitivement supprimés.
+              Confirmer le rejet ? Le pointage local sera supprimé immédiatement et la ligne du
+              Google Sheet le sera dès la prochaine synchronisation. Cette action est définitive.
             </p>
             <div className="mt-3 flex flex-wrap gap-3">
               <button
                 type="button"
                 onClick={() => void decider("rejeter")}
-                disabled={occupe || !synchronise}
+                disabled={occupe}
                 className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
               >
                 <TrashBinIcon className="size-4" aria-hidden="true" />
@@ -190,15 +190,13 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
             <button
               type="button"
               onClick={() => void decider("valider")}
-              disabled={occupe || !synchronise || !pointage.photo_capture || referenceAbsente}
+              disabled={occupe || !pointage.photo_capture || referenceAbsente}
               title={
                 referenceAbsente
                   ? "Ajoutez d'abord la photo de référence de l'employé depuis la liste des employés."
                   : !pointage.photo_capture
                     ? "Capture absente : validation impossible."
-                    : !synchronise
-                      ? "Attendez la synchronisation avec le Google Sheet."
-                      : undefined
+                    : undefined
               }
               className="inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -208,8 +206,7 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
             <button
               type="button"
               onClick={() => setConfirmationRejet(true)}
-              disabled={occupe || !synchronise}
-              title={!synchronise ? "Attendez la synchronisation avec le Google Sheet." : undefined}
+              disabled={occupe}
               className="inline-flex items-center gap-2 rounded-lg bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <TrashBinIcon className="size-4" aria-hidden="true" />

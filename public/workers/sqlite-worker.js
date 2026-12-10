@@ -10,7 +10,7 @@
 import sqlite3InitModule from "/vendor/sqlite/sqlite3.mjs";
 
 const NOM_BASE = "/presence-local.db";
-const SCHEMA_VERSION = "7";
+const SCHEMA_VERSION = "8";
 
 let sqlite3 = null;
 let poolUtil = null;
@@ -106,6 +106,21 @@ const SCHEMA = `
     dernier_erreur     TEXT NOT NULL DEFAULT '',
     synced_at          TEXT,
     prochaine_tentative TEXT
+  );
+
+  /* Décisions Admin appliquées localement, à transmettre au Google Sheet.
+     Pas de clé étrangère : un rejet supprime le pointage local mais la décision
+     doit encore partir. La colonne payload conserve la ligne complète. */
+  CREATE TABLE IF NOT EXISTS validation_queue (
+    pointage_id        TEXT PRIMARY KEY,
+    action             TEXT NOT NULL CHECK (action IN ('valider', 'rejeter')),
+    payload            TEXT NOT NULL,
+    pointage_sync      INTEGER NOT NULL DEFAULT 0,
+    tentatives         INTEGER NOT NULL DEFAULT 0,
+    dernier_erreur     TEXT NOT NULL DEFAULT '',
+    prochaine_tentative TEXT,
+    cree_le            TEXT NOT NULL,
+    envoye_le          TEXT
   );
 
   CREATE TABLE IF NOT EXISTS journal (
@@ -352,6 +367,7 @@ async function traiter(message) {
       await traiter({ action: "init" });
       db.exec(`
         DELETE FROM journal;
+        DELETE FROM validation_queue;
         DELETE FROM sync_queue;
         DELETE FROM pointages;
         DELETE FROM notifications;

@@ -51,6 +51,32 @@ interface ReponseServeur {
   synthese?: { ok: boolean; lignes?: number; en_retard?: number; message?: string } | null;
 }
 
+interface ReponseDecision {
+  ok?: boolean;
+  erreur?: string;
+  detail?: string;
+  mode?: string;
+  ligne?: number | null;
+}
+
+/** Décision Admin en attente d'envoi au Google Sheet. */
+interface LigneValidationFile {
+  pointage_id: string;
+  action: "valider" | "rejeter";
+  payload: string;
+  pointage_sync: number;
+  tentatives: number;
+  prochaine_tentative: string | null;
+  pointage_statut: string | null;
+}
+
+interface ResultatValidations {
+  envoyees: number;
+  restantes: number;
+  echecs: number;
+  message: string;
+}
+
 let synchronisationEnCours: Promise<ResultatSync> | null = null;
 const MESSAGE_MODE_TEST =
   "Mode test local actif : aucune ligne n'est écrite dans Google Sheets. " +
@@ -108,6 +134,176 @@ export async function lireFileAttente(limite = 50): Promise<LigneFile[]> {
   );
 }
 
+/** Nombre de décisions Admin appliquées localement et pas encore dans le Sheet. */
+export async function compterValidationsEnAttente(): Promise<number> {
+  const lignes = await query<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM validation_queue WHERE envoye_le IS NULL",
+  );
+  return Number(lignes[0]?.n) || 0;
+}
+
+/** Décisions dues, avec l'état local du pointage (absent après un rejet). */
+async function lireValidationsEnAttente(limite = 20): Promise<LigneValidationFile[]> {
+  return query<LigneValidationFile>(
+    `SELECT vq.pointage_id, vq.action, vq.payload, vq.pointage_sync,
+            vq.tentatives, vq.prochaine_tentative, pt.statut_sync AS pointage_statut
+       FROM validation_queue vq
+       LEFT JOIN pointages pt ON pt.id = vq.pointage_id
+      WHERE vq.envoye_le IS NULL
+        AND (vq.prochaine_tentative IS NULL OR vq.prochaine_tentative <= ?)
+      ORDER BY vq.cree_le ASC
+      LIMIT ?`,
+    [new Date().toISOString(), limite],
+  );
+}
+
+function etapesConfirmation(
+  ligne: LigneValidationFile,
+  detail: string,
+  maintenant: string,
+): EtapeTransaction[] {
+  return [
+    {
+      sql: `UPDATE validation_queue
+               SET envoye_le = ?, dernier_erreur = '', prochaine_tentative = NULL
+             WHERE pointage_id = ? AND envoye_le IS NULL`,
+      bind: [maintenant, ligne.pointage_id],
+    },
+    {
+      sql: `INSERT INTO journal (id, action, cible, detail, date)
+            VALUES (?, 'validation_sync_ok', ?, ?, ?)`,
+      bind: [
+        globalThis.crypto.randomUUID(),
+        ligne.pointage_id,
+        `${ligne.action} · ${detail}`,
+        maintenant,
+      ],
+    },
+  ];
+}
+
+function etapesEchec(
+  ligne: LigneValidationFile,
+  detail: string,
+  maintenant: string,
+): EtapeTransaction[] {
+  return [
+    {
+      sql: `UPDATE validation_queue
+               SET tentatives = tentatives + 1, dernier_erreur = ?, prochaine_tentative = ?
+             WHERE pointage_id = ? AND envoye_le IS NULL`,
+      bind: [detail.slice(0, 500), backoff(ligne.tentatives), ligne.pointage_id],
+    },
+    {
+      sql: `INSERT INTO journal (id, action, cible, detail, date)
+            VALUES (?, 'validation_sync_echec', ?, ?, ?)`,
+      bind: [
+        globalThis.crypto.randomUUID(),
+        ligne.pointage_id,
+        `${ligne.action} · ${detail.slice(0, 300)}`,
+        maintenant,
+      ],
+    },
+  ];
+}
+
+/**
+ * Rejoue les décisions Admin en attente. Appelée uniquement après une preuve de
+ * connexion au proxy Sheets (ping ou écriture de pointages réussie).
+ *
+ * Une validation décidée avant l'écriture du pointage part avec lui grâce à son
+ * statut local ; elle est tout de même renvoyée si la ligne a pu être écrite en
+ * orange entre-temps, pour garantir la normalisation et l'ajout à la Synthèse.
+ */
+async function rejouerValidations(): Promise<ResultatValidations> {
+  const maintenant = new Date().toISOString();
+  const file = await lireValidationsEnAttente();
+  const etapes: EtapeTransaction[] = [];
+  let envoyees = 0;
+  let echecs = 0;
+  let dernierEchec = "";
+
+  for (const ligne of file) {
+    const dejaSynchronise = Number(ligne.pointage_sync) === 1;
+
+    if (!dejaSynchronise && ligne.action === "valider") {
+      /* Pointage encore en file : il partira avec le statut « valide ». */
+      if (ligne.pointage_statut && ligne.pointage_statut !== "sync") continue;
+      if (!ligne.pointage_statut) {
+        etapes.push(...etapesConfirmation(ligne, "pointage local introuvable", maintenant));
+        envoyees += 1;
+        continue;
+      }
+    }
+
+    let charge: unknown;
+    try {
+      charge = JSON.parse(ligne.payload);
+    } catch {
+      etapes.push(...etapesConfirmation(ligne, "charge utile illisible", maintenant));
+      continue;
+    }
+
+    let reponse: Response;
+    try {
+      reponse = await fetch("/api/pointages/valider", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(await enTetesInstallation()) },
+        body: JSON.stringify({ action: ligne.action, pointage: charge }),
+      });
+    } catch (erreur) {
+      dernierEchec = `réseau indisponible : ${erreur instanceof Error ? erreur.message : String(erreur)}`;
+      etapes.push(...etapesEchec(ligne, dernierEchec, maintenant));
+      echecs += 1;
+      break;
+    }
+
+    const corps = (await reponse.json().catch(() => ({}))) as ReponseDecision;
+    if (reponse.ok && corps.ok) {
+      etapes.push(...etapesConfirmation(ligne, `ligne=${corps.ligne ?? "introuvable"}`, maintenant));
+      envoyees += 1;
+      continue;
+    }
+
+    const detail = corps.detail || corps.erreur || `HTTP ${reponse.status}`;
+    /* Rejet : un 409 signifie que le serveur ne connaît plus ce pointage
+       (jamais écrit, ou rejet déjà appliqué dont la réponse s'est perdue).
+       Dans les deux cas, il n'y a plus de ligne Sheet à supprimer. */
+    if (ligne.action === "rejeter" && reponse.status === 409) {
+      etapes.push(...etapesConfirmation(ligne, "aucune ligne Sheet à supprimer", maintenant));
+      envoyees += 1;
+      continue;
+    }
+
+    dernierEchec = detail;
+    etapes.push(...etapesEchec(ligne, detail, maintenant));
+    echecs += 1;
+    if (corps.mode === "test-local") break;
+  }
+
+  let erreurLocale = "";
+  if (etapes.length) {
+    try {
+      await transaction(etapes);
+    } catch (erreur) {
+      erreurLocale = erreur instanceof Error ? erreur.message : String(erreur);
+    }
+  }
+
+  const restantes = await compterValidationsEnAttente();
+  let message = "";
+  if (envoyees) message = `${envoyees} décision(s) Admin transmise(s) au Google Sheet.`;
+  if (echecs) {
+    message += `${message ? " " : ""}Transmission impossible de ${echecs} décision(s) Admin : ${dernierEchec}. Nouvelle tentative automatique.`;
+  } else if (!envoyees && restantes) {
+    message = `${restantes} décision(s) Admin en attente de la synchronisation du pointage.`;
+  }
+  if (erreurLocale) {
+    message += `${message ? " " : ""}Enregistrement local des décisions impossible : ${erreurLocale}`;
+  }
+  return { envoyees, restantes, echecs, message };
+}
+
 async function executerSync(tailleLot: number, declencheur: string): Promise<ResultatSync> {
   const configurations = await query<{ spreadsheet_id: string; sheet_name: string }>(
     "SELECT spreadsheet_id, sheet_name FROM configuration LIMIT 1",
@@ -146,9 +342,14 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
           ],
         },
       ]);
+      const validations = await rejouerValidations().catch(
+        (): ResultatValidations => ({ envoyees: 0, restantes: 0, echecs: 0, message: "" }),
+      );
       return {
         ok: true,
-        message: "Connexion au Google Sheet confirmée.",
+        message: `Connexion au Google Sheet confirmée.${
+          validations.message ? ` ${validations.message}` : ""
+        }`,
         envoyes: 0,
         deja_synchronises: 0,
         heure_serveur: heureServeur,
@@ -257,6 +458,9 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
     };
   }
 
+  const validations = await rejouerValidations().catch(
+    (): ResultatValidations => ({ envoyees: 0, restantes: 0, echecs: 0, message: "" }),
+  );
   const synthese = corps.synthese;
   const detailSynthese = synthese?.ok
     ? ` · Synthèse : ${synthese.lignes ?? 0} ligne(s), ${synthese.en_retard ?? 0} en retard`
@@ -266,9 +470,11 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
 
   return {
     ok: true,
-    message: confirmes.size
-      ? `${confirmes.size} pointage(s) synchronisé(s) avec succès.${detailSynthese}`
-      : `Aucun nouveau pointage à synchroniser.${detailSynthese}`,
+    message: `${
+      confirmes.size
+        ? `${confirmes.size} pointage(s) synchronisé(s) avec succès.`
+        : "Aucun nouveau pointage à synchroniser."
+    }${detailSynthese}${validations.message ? ` ${validations.message}` : ""}`,
     envoyes: confirmes.size,
     deja_synchronises: (corps.deja_synchronises || []).length,
     heure_serveur: heureServeur,
@@ -336,13 +542,25 @@ export async function etatFileLocale(): Promise<{ en_attente: number; en_erreur:
 export async function etatSynchronisation(): Promise<{
   en_attente: number;
   en_erreur: number;
+  decisions_en_attente: number;
+  decisions_en_erreur: number;
   derniere_connexion: string | null;
   compteur_non_sync: number;
 }> {
-  const [file, etat] = await Promise.all([etatFileLocale(), lireEtatPoste()]);
+  const [file, etat, decisions] = await Promise.all([
+    etatFileLocale(),
+    lireEtatPoste(),
+    query<{ n: number; e: number }>(
+      `SELECT COUNT(*) AS n,
+              SUM(CASE WHEN dernier_erreur <> '' THEN 1 ELSE 0 END) AS e
+         FROM validation_queue WHERE envoye_le IS NULL`,
+    ),
+  ]);
   return {
     en_attente: file.en_attente,
     en_erreur: file.en_erreur,
+    decisions_en_attente: Number(decisions[0]?.n) || 0,
+    decisions_en_erreur: Number(decisions[0]?.e) || 0,
     derniere_connexion: etat.derniere_connexion_sheets,
     compteur_non_sync: etat.compteur_non_sync,
   };

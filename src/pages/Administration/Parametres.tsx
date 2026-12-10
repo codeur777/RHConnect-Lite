@@ -209,6 +209,15 @@ export default function Parametres() {
                 <div><dt className="font-medium">En attente</dt><dd>{etatSync.en_attente} pointage(s)</dd></div>
                 <div><dt className="font-medium">En erreur</dt><dd>{etatSync.en_erreur} ligne(s)</dd></div>
                 <div>
+                  <dt className="font-medium">Décisions Admin en attente</dt>
+                  <dd>
+                    {etatSync.decisions_en_attente} décision(s)
+                    {etatSync.decisions_en_erreur > 0
+                      ? ` · ${etatSync.decisions_en_erreur} en erreur`
+                      : ""}
+                  </dd>
+                </div>
+                <div>
                   <dt className="font-medium">Dernière connexion</dt>
                   <dd>{etatSync.derniere_connexion ? new Date(etatSync.derniere_connexion).toLocaleString("fr-FR") : "jamais"}</dd>
                 </div>

@@ -4,7 +4,7 @@ import { useToast } from "../../context/toast";
 import { DownloadIcon } from "../../icons";
 import { listerPointages, type Pointage } from "../../lib/employes";
 import { exporterPointagesXlsx } from "../../lib/export";
-import { synchroniserMaintenant } from "../../lib/sync";
+import { compterValidationsEnAttente, synchroniserMaintenant } from "../../lib/sync";
 
 function dateFr(valeur: string | null) {
   if (!valeur) return "—";
@@ -16,17 +16,26 @@ function dateFr(valeur: string | null) {
 export default function Pointages() {
   const toast = useToast();
   const [pointages, setPointages] = useState<Pointage[]>([]);
+  const [decisionsEnAttente, setDecisionsEnAttente] = useState(0);
   const [occupe, setOccupe] = useState(false);
   const [pointageAValider, setPointageAValider] = useState<Pointage | null>(null);
 
   const actualiser = useCallback(() => {
-    listerPointages()
-      .then(setPointages)
+    Promise.all([listerPointages(), compterValidationsEnAttente()])
+      .then(([lignes, decisions]) => {
+        setPointages(lignes);
+        setDecisionsEnAttente(decisions);
+      })
       .catch(e => toast.erreur(e instanceof Error ? e.message : String(e)));
   }, [toast]);
 
   useEffect(() => {
     actualiser();
+    /* Rafraîchit les compteurs dès qu'une synchronisation (ou une décision) a
+       modifié la file locale. */
+    const auChangement = () => actualiser();
+    window.addEventListener("rhcl:file-change", auChangement);
+    return () => window.removeEventListener("rhcl:file-change", auChangement);
   }, [actualiser]);
 
   async function synchroniser() {
@@ -65,10 +74,16 @@ export default function Pointages() {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Pointages locaux</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Les 100 derniers pointages enregistrés sur ce poste, y compris hors ligne, et tous les
-            pointages badge à valider.
+            pointages badge à valider. Les décisions Admin sont appliquées immédiatement puis
+            transmises au Google Sheet dès que la connexion le permet.
             {nombreAValider > 0 && (
               <span className="ml-1 font-semibold text-amber-600 dark:text-amber-400">
                 {nombreAValider} pointage(s) badge à valider.
+              </span>
+            )}
+            {decisionsEnAttente > 0 && (
+              <span className="ml-1 font-semibold text-sky-600 dark:text-sky-400">
+                {decisionsEnAttente} décision(s) Admin en attente d'envoi.
               </span>
             )}
           </p>

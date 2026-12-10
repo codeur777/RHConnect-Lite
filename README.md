@@ -10,9 +10,9 @@ Application PWA autonome : la configuration, les employés et les pointages vive
 SQLite locale (OPFS), et seuls les pointages sont synchronisés vers un classeur Google Sheets via
 une API Cloudflare Workers. Aucun code client n'est saisi par l'utilisateur.
 
-> Ce dossier est le template de travail du projet. L'architecture retenue et le plan de réalisation
-> en 5 étapes sont décrits dans [`docs/00-ARCHITECTURE-ET-PLAN.md`](./docs/00-ARCHITECTURE-ET-PLAN.md).
-> Lire ces documents avant toute modification de code.
+> Ce dossier est le template de travail du projet. L'architecture, le plan de réalisation, les guides
+> de déploiement et de test sont conservés localement dans le dossier `docs/`, volontairement absent
+> du dépôt Git. Lire ces documents avant toute modification de code.
 
 ## Fonctionnalités
 
@@ -20,7 +20,7 @@ une API Cloudflare Workers. Aucun code client n'est saisi par l'utilisateur.
 - Pointage par badge, visage ou empreinte (capture photo obligatoire pour le badge).
 - File locale et synchronisation automatique vers Google Sheets.
 - Pointage badge écrit en orange dans le classeur jusqu'à la décision Admin.
-- Validation / rejet Admin : comparaison photo de référence / capture, nettoyage de la ligne et du local.
+- Validation / rejet Admin, y compris hors connexion : la décision s'applique localement puis part automatiquement vers Google Sheets.
 - Gestion des employés, des postes et des notifications.
 - PWA installable, fonctionne hors connexion.
 
@@ -74,15 +74,10 @@ recréer le raccourci après avoir rechargé le site, ou vider le cache d'icône
 
 ## Documentation
 
-- Architecture et plan : [`docs/00-ARCHITECTURE-ET-PLAN.md`](./docs/00-ARCHITECTURE-ET-PLAN.md)
-- Étapes 1 à 5 : [`docs/01-ETAPE-1.md`](./docs/01-ETAPE-1.md), [`docs/02-ETAPE-2.md`](./docs/02-ETAPE-2.md), [`docs/03-ETAPE-3.md`](./docs/03-ETAPE-3.md), [`docs/04-ETAPE-4.md`](./docs/04-ETAPE-4.md), [`docs/05-ETAPE-5.md`](./docs/05-ETAPE-5.md)
-- Déploiement gratuit (Cloudflare Workers + D1) : [`docs/09-CLOUDFLARE.md`](./docs/09-CLOUDFLARE.md)
-- Google Sheets : [`docs/GUIDE-SHEETS.md`](./docs/GUIDE-SHEETS.md)
-- Test de l'interface : [`docs/06-TEST-UI.md`](./docs/06-TEST-UI.md)
-- Refonte sans code client : [`docs/00-REFONTE-SANS-CODE.md`](./docs/00-REFONTE-SANS-CODE.md)
-
-Documents historiques : [`docs/INSTALLATION.md`](./docs/INSTALLATION.md),
-[`docs/RUNBOOK.md`](./docs/RUNBOOK.md), [`docs/DEPLOIEMENT-GRATUIT.md`](./docs/DEPLOIEMENT-GRATUIT.md).
+Les documents de référence (architecture et plan, étapes 1 à 5, déploiement Cloudflare, Google Sheets,
+test de l'interface, refonte sans code client, ainsi que les documents historiques d'installation et
+de runbook) sont conservés **localement** dans le dossier `docs/`. Ce dossier est exclu du dépôt Git :
+il reste disponible sur le poste de travail mais n'est ni publié ni versionné sur GitHub.
 
 ## Licence
 
