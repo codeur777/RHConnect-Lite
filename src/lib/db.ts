@@ -22,10 +22,6 @@ type Action =
   | "run"
   | "exec"
   | "transaction"
-  | "exportFile"
-  | "importFile"
-  | "annulerImport"
-  | "confirmerImport"
   | "vider";
 
 let worker: Worker | null = null;
@@ -193,33 +189,6 @@ export async function transaction(etapes: EtapeTransaction[]): Promise<{ ok: boo
   return envoyer<{ ok: boolean }>("transaction", { sqls: etapes });
 }
 
-export async function exporterBase(): Promise<Uint8Array> {
-  await ouvrirBase();
-  const resultat = await envoyer<{ bytes: number[] }>("exportFile");
-  return new Uint8Array(resultat.bytes);
-}
-
-export async function importerBase(
-  bytes: Uint8Array,
-  options: { marquerRestauration?: boolean } = {},
-): Promise<{ ok: boolean }> {
-  return envoyer<{ ok: boolean }>("importFile", {
-    /* Le clone structuré du Web Worker transporte directement le tableau typé :
-       éviter Array.from() sur une sauvegarde de plusieurs mégaoctets. */
-    bytes,
-    marquerRestauration: options.marquerRestauration === true,
-  });
-}
-
-/** Annule le dernier import et remet la base d'avant la restauration. */
-export async function annulerImport(): Promise<{ ok: boolean }> {
-  return envoyer<{ ok: boolean }>("annulerImport");
-}
-
-/** Libère la sauvegarde temporaire après une restauration validée. */
-export async function confirmerImport(): Promise<{ ok: boolean }> {
-  return envoyer<{ ok: boolean }>("confirmerImport");
-}
 
 export async function viderBase(): Promise<{ ok: boolean }> {
   await ouvrirBase();
