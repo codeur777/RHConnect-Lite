@@ -10,15 +10,18 @@ import {
   etapesInstallation,
   type CompteServicePublic,
   type InformationsClasseur,
-  type TypeAppareil,
+  type TypeSociete,
 } from "../../lib/config";
 import { query, transaction } from "../../lib/db";
 
 const ETAPES = ["Google Sheet", "Compte Admin"];
-const APPAREILS: { valeur: TypeAppareil; libelle: string }[] = [
-  { valeur: "mobile", libelle: "Mobile (visage)" },
-  { valeur: "pc", libelle: "PC (visage)" },
-  { valeur: "pc-empreinte", libelle: "PC avec lecteur d'empreinte USB" },
+const TYPES_SOCIETE: { valeur: TypeSociete; libelle: string; aide: string }[] = [
+  { valeur: "entreprise", libelle: "Entreprise", aide: "Postes créés manuellement." },
+  {
+    valeur: "universite",
+    libelle: "Université",
+    aide: "Crée automatiquement le poste « Enseignant » (arrivée/départ, sans horaire fixe).",
+  },
 ];
 
 function Champ({
@@ -88,7 +91,8 @@ export default function Wizard() {
   const [dejaInstalle, setDejaInstalle] = useState<boolean | null>(null);
   const [lienSheet, setLienSheet] = useState("");
   const [sheetName, setSheetName] = useState("");
-  const [typeAppareil, setTypeAppareil] = useState<TypeAppareil>("pc");
+  const [site, setSite] = useState("");
+  const [typeSociete, setTypeSociete] = useState<TypeSociete>("entreprise");
   const [configPublic, setConfigPublic] = useState<CompteServicePublic | null>(null);
   const [classeur, setClasseur] = useState<InformationsClasseur | null>(null);
   const [admin, setAdmin] = useState({
@@ -139,11 +143,18 @@ export default function Wizard() {
         toast.erreur("Lien ou identifiant du Google Sheet invalide.");
         return;
       }
+      if (site.trim().length < 2) {
+        toast.erreur("Indiquez le nom du site (au moins 2 caractères).");
+        return;
+      }
       const donnees: InformationsClasseur = {
         spreadsheetId,
         sheetUrl: lienSheet.trim(),
         sheetName: sheetName.trim(),
-        typeAppareil,
+        /* Conservé pour le contrat API ; la configuration ne demande plus ce choix. */
+        typeAppareil: "pc",
+        site: site.trim(),
+        typeSociete,
         compteService: configPublic?.compte_service || "non_configure",
       };
       const resultat = await testerClasseur(donnees);
@@ -305,6 +316,30 @@ export default function Wizard() {
               )}
             </div>
             <Champ
+              label="Nom du site"
+              value={site}
+              onChange={setSite}
+              placeholder="Ex. : Siège Abidjan, Campus Cocody"
+              hint="Une entreprise peut avoir plusieurs sites : indiquez le site de ce poste."
+            />
+            <label className="block">
+              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Type de société</span>
+              <select
+                value={typeSociete}
+                onChange={evenement => setTypeSociete(evenement.target.value as TypeSociete)}
+                className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800"
+              >
+                {TYPES_SOCIETE.map(type => (
+                  <option key={type.valeur} value={type.valeur}>
+                    {type.libelle}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                {TYPES_SOCIETE.find(type => type.valeur === typeSociete)?.aide}
+              </span>
+            </label>
+            <Champ
               label="Lien ou identifiant du Google Sheet"
               value={lienSheet}
               onChange={setLienSheet}
@@ -320,20 +355,6 @@ export default function Wizard() {
               Saisissez le nom de l’onglet en bas du classeur (par exemple <code>Sheet1</code>), pas
               le nom du fichier. Le fichier est déjà identifié par le lien ou l’identifiant ci-dessus.
             </p>
-            <label className="block">
-              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Type d'appareil</span>
-              <select
-                value={typeAppareil}
-                onChange={evenement => setTypeAppareil(evenement.target.value as TypeAppareil)}
-                className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm dark:border-gray-700 dark:bg-gray-800"
-              >
-                {APPAREILS.map(appareil => (
-                  <option key={appareil.valeur} value={appareil.valeur}>
-                    {appareil.libelle}
-                  </option>
-                ))}
-              </select>
-            </label>
             {configPublic && (
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 Colonnes attendues (A:H) : {configPublic.colonnes.join(" | ")}
@@ -343,7 +364,7 @@ export default function Wizard() {
               <button
                 type="button"
                 onClick={validerClasseur}
-                disabled={occupe || !lienSheet.trim() || !sheetName.trim()}
+                disabled={occupe || !site.trim() || !lienSheet.trim() || !sheetName.trim()}
                 className="rounded-lg bg-brand-600 px-6 py-3 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
               >
                 {occupe ? "Test en cours…" : "Tester et continuer"}
@@ -390,8 +411,15 @@ export default function Wizard() {
               />
             </div>
             <div className="rounded-lg bg-gray-50 p-4 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-300">
-              Récapitulatif : classeur <strong>{classeur?.spreadsheetId}</strong> · onglet{" "}
-              <strong>{classeur?.sheetName}</strong> · appareil <strong>{classeur?.typeAppareil}</strong>.
+              Récapitulatif : site <strong>{classeur?.site}</strong> · société{" "}
+              <strong>{classeur?.typeSociete === "universite" ? "Université" : "Entreprise"}</strong> ·
+              classeur <strong>{classeur?.spreadsheetId}</strong> · onglet{" "}
+              <strong>{classeur?.sheetName}</strong>.
+              {classeur?.typeSociete === "universite" && (
+                <span className="mt-1 block">
+                  Le poste « Enseignant » (arrivée/départ, sans horaire fixe) sera créé automatiquement.
+                </span>
+              )}
             </div>
             <div className="flex justify-between">
               <button

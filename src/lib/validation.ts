@@ -50,8 +50,9 @@ function minutesHoraire(valeur: string | null): number {
 /** Même charge utile que la synchronisation : nécessaire pour alimenter la Synthèse. */
 export function payloadPointage(pointage: Pointage) {
   const date = new Date(pointage.detected_at);
+  const flexible = pointage.poste_mode === "flexible";
   const retard =
-    pointage.type === "arrivee"
+    pointage.type === "arrivee" && !flexible
       ? Math.max(0, date.getHours() * 60 + date.getMinutes() - minutesHoraire(pointage.heure_arrivee))
       : 0;
   return {
@@ -67,6 +68,7 @@ export function payloadPointage(pointage: Pointage) {
     matricule: pointage.matricule || "",
     employe: `${pointage.prenom || ""} ${pointage.nom || ""}`.trim(),
     poste: pointage.poste_libelle || "",
+    poste_mode: flexible ? "flexible" : "standard",
     retard_minutes: retard,
   };
 }

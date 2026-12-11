@@ -32,7 +32,7 @@ let promesseOuverture: Promise<EtatBase> | null = null;
  * Version de schéma attendue. Doit suivre `SCHEMA_VERSION` du worker SQLite.
  * Sert à détecter un worker resté en cache après un déploiement.
  */
-const SCHEMA_ATTENDU = 8;
+const SCHEMA_ATTENDU = 9;
 
 /**
  * URL du worker versionnée. Le suffixe évite qu'un ancien service worker

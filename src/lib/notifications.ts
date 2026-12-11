@@ -91,6 +91,7 @@ export async function actualiserNotificationsRetards(): Promise<number> {
          JOIN utilisateurs u ON u.id = pt.utilisateur_id
          LEFT JOIN postes p ON p.id = u.poste_id
         WHERE pt.type = 'arrivee'
+          AND COALESCE(p.mode, 'standard') <> 'flexible'
         ORDER BY pt.detected_at DESC`,
     ),
     query<{ id: string }>("SELECT id FROM notifications_exclues"),

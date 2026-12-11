@@ -14,16 +14,19 @@ import {
   activerPoste,
   desactiverPoste,
   HORAIRES_DEFAUT,
+  HORAIRES_FLEXIBLE,
   listerPostes,
   modifierPoste,
   supprimerPoste,
   type HorairesPoste,
+  type ModePoste,
   type Poste,
 } from "../../lib/employes";
 
 interface Edition extends HorairesPoste {
   id: string;
   libelle: string;
+  mode: ModePoste;
 }
 
 /** Liste, horaires et état des postes : page séparée de la création. */
@@ -118,6 +121,7 @@ export default function ListePostes() {
           <thead className="border-b border-gray-200 text-xs uppercase text-gray-500 dark:border-gray-800 dark:text-gray-400">
             <tr>
               <th className="px-5 py-3">Libellé</th>
+              <th className="px-5 py-3">Mode</th>
               <th className="px-5 py-3">Arrivée</th>
               <th className="px-5 py-3">Pause</th>
               <th className="px-5 py-3">Départ</th>
@@ -137,6 +141,7 @@ export default function ListePostes() {
                   setEdition({
                     id: poste.id,
                     libelle: poste.libelle,
+                    mode: poste.mode,
                     heure_arrivee: poste.heure_arrivee,
                     debut_pause: poste.debut_pause,
                     fin_pause: poste.fin_pause,
@@ -145,6 +150,21 @@ export default function ListePostes() {
                 }
                 onChangerLibelle={valeur =>
                   setEdition(etat => (etat ? { ...etat, libelle: valeur } : etat))
+                }
+                onChangerMode={valeur =>
+                  setEdition(etat =>
+                    etat
+                      ? {
+                          ...etat,
+                          mode: valeur,
+                          ...(valeur === "flexible"
+                            ? HORAIRES_FLEXIBLE
+                            : etat.mode === "flexible"
+                              ? HORAIRES_DEFAUT
+                              : {}),
+                        }
+                      : etat,
+                  )
                 }
                 onChanger={(cle, valeur) =>
                   setEdition(etat => (etat ? { ...etat, [cle]: valeur } : etat))
@@ -160,14 +180,14 @@ export default function ListePostes() {
             ))}
             {!chargement && !postes.length && (
               <tr>
-                <td colSpan={7} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
                   Aucun poste déclaré.
                 </td>
               </tr>
             )}
             {chargement && (
               <tr>
-                <td colSpan={7} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
+                <td colSpan={8} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
                   Chargement de la liste…
                 </td>
               </tr>
@@ -198,6 +218,7 @@ function PosteLigne({
   occupe,
   onModifier,
   onChangerLibelle,
+  onChangerMode,
   onChanger,
   onDefaut,
   onAnnuler,
@@ -210,6 +231,7 @@ function PosteLigne({
   occupe: boolean;
   onModifier: () => void;
   onChangerLibelle: (valeur: string) => void;
+  onChangerMode: (valeur: ModePoste) => void;
   onChanger: (cle: keyof HorairesPoste, valeur: string) => void;
   onDefaut: () => void;
   onAnnuler: () => void;
@@ -222,12 +244,12 @@ function PosteLigne({
       <>
         <tr className="text-gray-700 dark:text-gray-200">
           <td className="px-5 py-3 font-medium">{poste.libelle}</td>
-          <td colSpan={6} className="px-5 py-3 text-xs text-gray-500">
-            Modification du libellé et des horaires
+          <td colSpan={7} className="px-5 py-3 text-xs text-gray-500">
+            Modification du libellé, du mode et des horaires
           </td>
         </tr>
         <tr className="bg-gray-50 dark:bg-gray-800/50">
-          <td colSpan={7} className="px-5 py-4">
+          <td colSpan={8} className="px-5 py-4">
             <label className="flex flex-col gap-1 text-xs font-medium">
               Libellé du poste
               <input
@@ -240,28 +262,47 @@ function PosteLigne({
                 className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
               />
             </label>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-              {(
-                [
-                  ["heure_arrivee", "Heure d'arrivée"],
-                  ["debut_pause", "Début de pause"],
-                  ["fin_pause", "Fin de pause"],
-                  ["heure_depart", "Heure de départ"],
-                ] as Array<[keyof HorairesPoste, string]>
-              ).map(([cle, libelle]) => (
-                <label key={cle} className="flex flex-col gap-1 text-xs font-medium">
-                  {libelle}
-                  <input
-                    aria-label={`${libelle} de ${poste.libelle}`}
-                    type="time"
-                    required
-                    value={edition[cle]}
-                    onChange={evenement => onChanger(cle, evenement.target.value)}
-                    className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-                  />
-                </label>
-              ))}
-            </div>
+            <label className="mt-3 flex flex-col gap-1 text-xs font-medium">
+              Mode du poste
+              <select
+                aria-label={`Mode de ${poste.libelle}`}
+                value={edition.mode}
+                onChange={evenement => onChangerMode(evenement.target.value as ModePoste)}
+                className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+              >
+                <option value="standard">Standard — horaires fixes et pause</option>
+                <option value="flexible">Flexible — arrivée et départ uniquement</option>
+              </select>
+            </label>
+            {edition.mode === "standard" ? (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                {(
+                  [
+                    ["heure_arrivee", "Heure d'arrivée"],
+                    ["debut_pause", "Début de pause"],
+                    ["fin_pause", "Fin de pause"],
+                    ["heure_depart", "Heure de départ"],
+                  ] as Array<[keyof HorairesPoste, string]>
+                ).map(([cle, libelle]) => (
+                  <label key={cle} className="flex flex-col gap-1 text-xs font-medium">
+                    {libelle}
+                    <input
+                      aria-label={`${libelle} de ${poste.libelle}`}
+                      type="time"
+                      required
+                      value={edition[cle]}
+                      onChange={evenement => onChanger(cle, evenement.target.value)}
+                      className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+                    />
+                  </label>
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 rounded-lg bg-sky-50 p-3 text-xs text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+                Poste flexible : aucun horaire fixe. Les employés enregistrent plusieurs arrivées et
+                départs par jour, sans retard calculé. La pause et la reprise sont refusées.
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap gap-3">
               <button
                 type="button"
@@ -272,13 +313,15 @@ function PosteLigne({
                 <CheckLineIcon className="size-4" aria-hidden="true" />
                 Enregistrer
               </button>
-              <button
-                type="button"
-                onClick={onDefaut}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-700 dark:text-gray-200"
-              >
-                Valeurs par défaut
-              </button>
+              {edition.mode === "standard" && (
+                <button
+                  type="button"
+                  onClick={onDefaut}
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-700 dark:text-gray-200"
+                >
+                  Valeurs par défaut
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onAnnuler}
@@ -294,14 +337,27 @@ function PosteLigne({
     );
   }
 
+  const flexible = poste.mode === "flexible";
+
   return (
     <tr className="text-gray-700 dark:text-gray-200">
       <td className="px-5 py-3 font-medium">{poste.libelle}</td>
-      <td className="px-5 py-3">{poste.heure_arrivee}</td>
       <td className="px-5 py-3">
-        {poste.debut_pause}–{poste.fin_pause}
+        <span
+          className={
+            flexible
+              ? "rounded-full bg-sky-100 px-2 py-1 text-xs text-sky-800 dark:bg-sky-950 dark:text-sky-200"
+              : "rounded-full bg-gray-100 px-2 py-1 text-xs text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+          }
+        >
+          {flexible ? "Flexible" : "Standard"}
+        </span>
       </td>
-      <td className="px-5 py-3">{poste.heure_depart}</td>
+      <td className="px-5 py-3">{flexible ? "—" : poste.heure_arrivee}</td>
+      <td className="px-5 py-3">
+        {flexible ? "—" : `${poste.debut_pause}–${poste.fin_pause}`}
+      </td>
+      <td className="px-5 py-3">{flexible ? "—" : poste.heure_depart}</td>
       <td className="px-5 py-3">{poste.employes_actifs}</td>
       <td className="px-5 py-3">
         <span

@@ -13,6 +13,8 @@ export interface HorairesPoste {
   heure_depart: string;
 }
 
+export type ModePoste = "standard" | "flexible";
+
 export const HORAIRES_DEFAUT: HorairesPoste = {
   heure_arrivee: "07:30",
   debut_pause: "12:00",
@@ -20,9 +22,19 @@ export const HORAIRES_DEFAUT: HorairesPoste = {
   heure_depart: "17:30",
 };
 
+/** Valeurs neutres pour un poste flexible (pas d'horaire fixe, pas de pause). */
+export const HORAIRES_FLEXIBLE: HorairesPoste = {
+  heure_arrivee: "00:00",
+  debut_pause: "00:00",
+  fin_pause: "00:00",
+  heure_depart: "00:00",
+};
+
 export interface Poste extends HorairesPoste {
   id: string;
   libelle: string;
+  /** `standard` = horaires fixes + pause ; `flexible` = arrivée/départ sans horaire. */
+  mode: ModePoste;
   actif: number;
   cree_le: string;
   employes_actifs: number;
@@ -55,6 +67,7 @@ export interface Pointage {
   matricule: string | null;
   poste_libelle: string | null;
   heure_arrivee: string | null;
+  poste_mode: ModePoste;
   type: string;
   detected_at: string;
   methode: string;
@@ -95,7 +108,7 @@ function emailValide(email: string): boolean {
 /** Liste des postes, avec le nombre d'employés actifs rattachés. */
 export async function listerPostes(): Promise<Poste[]> {
   return query<Poste>(`
-    SELECT p.id, p.libelle, p.actif, p.cree_le,
+    SELECT p.id, p.libelle, p.mode, p.actif, p.cree_le,
            p.heure_arrivee, p.debut_pause, p.fin_pause, p.heure_depart,
            (SELECT COUNT(*) FROM utilisateurs u
              WHERE u.poste_id = p.id AND u.actif = 1 AND u.role = 'employe') AS employes_actifs
@@ -104,17 +117,32 @@ export async function listerPostes(): Promise<Poste[]> {
   `);
 }
 
-/** Valide une heure au format HH:MM, avec des bornes cohérentes. */
-export function validerHoraires(horaires: HorairesPoste): string | null {
-  const format = /^([01]\d|2[0-3]):[0-5]\d$/;
+/** Valide une heure au format HH:MM. */
+function validerHeure(cle: keyof HorairesPoste, valeur: string): string | null {
   const noms: Record<keyof HorairesPoste, string> = {
     heure_arrivee: "Heure d'arrivée",
     debut_pause: "Début de pause",
     fin_pause: "Fin de pause",
     heure_depart: "Heure de départ",
   };
-  for (const [cle, valeur] of Object.entries(horaires) as Array<[keyof HorairesPoste, string]>) {
-    if (!format.test(valeur)) return `${noms[cle]} : saisissez une heure valide (HH:MM).`;
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(valeur)) {
+    return `${noms[cle]} : saisissez une heure valide (HH:MM).`;
+  }
+  return null;
+}
+
+/** Valide les horaires selon le mode du poste. */
+export function validerHoraires(horaires: HorairesPoste, mode: ModePoste = "standard"): string | null {
+  if (mode === "flexible") {
+    for (const cle of ["heure_arrivee", "heure_depart"] as const) {
+      const erreur = validerHeure(cle, horaires[cle]);
+      if (erreur) return erreur;
+    }
+    return null;
+  }
+  for (const cle of ["heure_arrivee", "debut_pause", "fin_pause", "heure_depart"] as const) {
+    const erreur = validerHeure(cle, horaires[cle]);
+    if (erreur) return erreur;
   }
   if (horaires.heure_arrivee >= horaires.debut_pause) {
     return "L'arrivée doit précéder le début de pause.";
@@ -131,20 +159,21 @@ export function validerHoraires(horaires: HorairesPoste): string | null {
 export async function creerPoste(
   libelleBrut: string,
   horaires: HorairesPoste = HORAIRES_DEFAUT,
+  mode: ModePoste = "standard",
 ): Promise<string> {
   const libelle = libelleBrut.trim();
   if (libelle.length < 2 || libelle.length > 60) {
     throw new Error("Le libellé du poste doit contenir entre 2 et 60 caractères.");
   }
-  const erreurHoraires = validerHoraires(horaires);
+  const erreurHoraires = validerHoraires(horaires, mode);
   if (erreurHoraires) throw new Error(erreurHoraires);
 
   const id = globalThis.crypto.randomUUID();
   try {
     await run(
       `INSERT INTO postes
-         (id, libelle, heure_arrivee, debut_pause, fin_pause, heure_depart, actif, cree_le)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+         (id, libelle, heure_arrivee, debut_pause, fin_pause, heure_depart, mode, actif, cree_le)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`,
       [
         id,
         libelle,
@@ -152,6 +181,7 @@ export async function creerPoste(
         horaires.debut_pause,
         horaires.fin_pause,
         horaires.heure_depart,
+        mode,
         new Date().toISOString(),
       ],
     );
@@ -161,16 +191,19 @@ export async function creerPoste(
   await journaliser(
     "poste_cree",
     id,
-    `${libelle} · ${horaires.heure_arrivee}/${horaires.debut_pause}-${horaires.fin_pause}/${horaires.heure_depart}`,
+    mode === "flexible"
+      ? `${libelle} · flexible (arrivée/départ)`
+      : `${libelle} · ${horaires.heure_arrivee}/${horaires.debut_pause}-${horaires.fin_pause}/${horaires.heure_depart}`,
   );
   return id;
 }
 
 export interface ModificationsPoste extends HorairesPoste {
   libelle: string;
+  mode: ModePoste;
 }
 
-/** Met à jour le libellé et les horaires d'un poste. */
+/** Met à jour le libellé, le mode et les horaires d'un poste. */
 export async function modifierPoste(id: string, donnees: ModificationsPoste): Promise<void> {
   const postes = await query<{ libelle: string }>("SELECT libelle FROM postes WHERE id = ?", [id]);
   if (!postes.length) throw new Error("Poste introuvable.");
@@ -178,18 +211,20 @@ export async function modifierPoste(id: string, donnees: ModificationsPoste): Pr
   if (libelle.length < 2 || libelle.length > 60) {
     throw new Error("Le libellé du poste doit contenir entre 2 et 60 caractères.");
   }
+  const mode = donnees.mode === "flexible" ? "flexible" : "standard";
   const horaires: HorairesPoste = {
     heure_arrivee: donnees.heure_arrivee,
     debut_pause: donnees.debut_pause,
     fin_pause: donnees.fin_pause,
     heure_depart: donnees.heure_depart,
   };
-  const erreurHoraires = validerHoraires(horaires);
+  const erreurHoraires = validerHoraires(horaires, mode);
   if (erreurHoraires) throw new Error(erreurHoraires);
   try {
     await run(
       `UPDATE postes
-          SET libelle = ?, heure_arrivee = ?, debut_pause = ?, fin_pause = ?, heure_depart = ?
+          SET libelle = ?, heure_arrivee = ?, debut_pause = ?, fin_pause = ?, heure_depart = ?,
+              mode = ?
         WHERE id = ?`,
       [
         libelle,
@@ -197,6 +232,7 @@ export async function modifierPoste(id: string, donnees: ModificationsPoste): Pr
         horaires.debut_pause,
         horaires.fin_pause,
         horaires.heure_depart,
+        mode,
         id,
       ],
     );
@@ -210,7 +246,9 @@ export async function modifierPoste(id: string, donnees: ModificationsPoste): Pr
   await journaliser(
     "poste_modifie",
     id,
-    `${postes[0].libelle} → ${libelle} · ${horaires.heure_arrivee}/${horaires.debut_pause}-${horaires.fin_pause}/${horaires.heure_depart}`,
+    mode === "flexible"
+      ? `${postes[0].libelle} → ${libelle} · flexible (arrivée/départ)`
+      : `${postes[0].libelle} → ${libelle} · ${horaires.heure_arrivee}/${horaires.debut_pause}-${horaires.fin_pause}/${horaires.heure_depart}`,
   );
 }
 
@@ -462,7 +500,7 @@ export async function supprimerEmploye(id: string): Promise<void> {
 export async function listerPointages(): Promise<Pointage[]> {
   return query<Pointage>(`
     SELECT pt.id, u.nom, u.prenom, u.matricule, u.photo AS photo_employe,
-           p.libelle AS poste_libelle, p.heure_arrivee,
+           p.libelle AS poste_libelle, p.heure_arrivee, COALESCE(p.mode, 'standard') AS poste_mode,
            pt.type, pt.detected_at, pt.methode, pt.identite,
            pt.statut_sync, pt.statut_validation, pt.photo_capture, pt.sheet_ligne_id,
            sq.synced_at, sq.tentatives, sq.dernier_erreur

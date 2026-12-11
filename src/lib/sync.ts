@@ -27,6 +27,7 @@ export interface LigneFile {
   prenom: string;
   nom: string;
   poste_libelle: string | null;
+  poste_mode: "standard" | "flexible";
   heure_arrivee: string | null;
 }
 
@@ -110,6 +111,8 @@ function minutesHoraire(valeur: string): number {
 /** Retard réel d'une arrivée, calculé avec l'horaire du poste (07:30 par défaut). */
 export function retardArrivee(pointage: LigneFile): number {
   if (pointage.type !== "arrivee") return 0;
+  /* Un poste flexible n'a pas d'horaire fixe : aucune arrivée n'est en retard. */
+  if (pointage.poste_mode === "flexible") return 0;
   const date = new Date(pointage.detected_at);
   const constate = date.getHours() * 60 + date.getMinutes();
   return Math.max(0, constate - minutesHoraire(pointage.heure_arrivee || "07:30"));
@@ -121,7 +124,8 @@ export async function lireFileAttente(limite = 50): Promise<LigneFile[]> {
     `SELECT pt.id, pt.detected_at, pt.type, pt.methode, pt.identite, pt.statut_sync,
             pt.statut_validation, pt.date_max_vue,
             sq.tentatives, sq.dernier_erreur, sq.prochaine_tentative,
-            u.matricule, u.prenom, u.nom, p.libelle AS poste_libelle, p.heure_arrivee
+            u.matricule, u.prenom, u.nom, p.libelle AS poste_libelle,
+            COALESCE(p.mode, 'standard') AS poste_mode, p.heure_arrivee
        FROM sync_queue sq
        JOIN pointages pt ON pt.id = sq.pointage_id
        JOIN utilisateurs u ON u.id = pt.utilisateur_id
@@ -385,6 +389,7 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
           matricule: String(pointage.matricule || ""),
           employe: `${pointage.prenom || ""} ${pointage.nom || ""}`.trim(),
           poste: String(pointage.poste_libelle || ""),
+          poste_mode: pointage.poste_mode === "flexible" ? "flexible" : "standard",
           retard_minutes: retardArrivee(pointage),
           date_max_vue: pointage.date_max_vue,
         })),

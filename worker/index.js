@@ -242,6 +242,7 @@ async function routePointages(request, env) {
     const heureLocale = /^\d{2}:\d{2}$/.test(String(pointage?.heure_locale || ""))
       ? pointage.heure_locale
       : horodatage.slice(11, 16);
+    const posteMode = pointage?.poste_mode === "flexible" ? "flexible" : "standard";
     const retard = Number(pointage?.retard_minutes);
     if (
       (pointage?.matricule !== undefined &&
@@ -251,6 +252,7 @@ async function routePointages(request, env) {
       (pointage?.poste !== undefined &&
         (typeof pointage.poste !== "string" || pointage.poste.length > 120)) ||
       (pointage?.retard_minutes !== undefined &&
+        posteMode !== "flexible" &&
         (!Number.isFinite(retard) || retard < 0 || retard > 1440))
     ) {
       return json({ erreur: "pointage_invalide" }, 400);
@@ -285,7 +287,8 @@ async function routePointages(request, env) {
         matricule: String(pointage.matricule || ""),
         employe: String(pointage.employe || ""),
         poste: String(pointage.poste || ""),
-        retard_minutes: Number.isFinite(retard) ? retard : 0,
+        poste_mode: posteMode,
+        retard_minutes: posteMode === "flexible" ? 0 : Number.isFinite(retard) ? retard : 0,
         statut_validation: ["a_valider", "valide", "rejete"].includes(
           String(pointage.statut_validation || ""),
         )
@@ -464,6 +467,7 @@ async function routeValidationPointage(request, env) {
     ? pointage.heure_locale
     : horodatage.slice(11, 16);
   const retard = Number(pointage.retard_minutes);
+  const posteMode = pointage.poste_mode === "flexible" ? "flexible" : "standard";
   const propre = {
     id: pointage.id,
     horodatage,
@@ -478,7 +482,13 @@ async function routeValidationPointage(request, env) {
     matricule: String(pointage.matricule || "").slice(0, 80),
     employe: String(pointage.employe || "").slice(0, 200),
     poste: String(pointage.poste || "").slice(0, 120),
-    retard_minutes: Number.isFinite(retard) && retard >= 0 && retard <= 1440 ? retard : 0,
+    poste_mode: posteMode,
+    retard_minutes:
+      posteMode === "flexible"
+        ? 0
+        : Number.isFinite(retard) && retard >= 0 && retard <= 1440
+          ? retard
+          : 0,
   };
 
   try {

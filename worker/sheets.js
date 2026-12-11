@@ -16,8 +16,12 @@ import {
   COLONNES,
   COLONNES_SYNTHESE,
   NOM_SYNTHESE,
+  appliquerPointageFlexible,
   cleSynthese,
   construireLigneSynthese,
+  creerEtatSyntheseFlexible,
+  estLigneFlexible,
+  estPointageFlexible,
   migrerLigneSynthese,
   sansFormule,
 } from "../server/sheets-core.js";
@@ -455,14 +459,26 @@ async function ecrireSynthese(env, client, spreadsheetId, pointages) {
     url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A2:P5000`,
   });
   const parCle = new Map();
+  const flexiblesExistantes = [];
   (lecture.data?.values || []).forEach((valeurs, index) => {
     const ligne = migrerLigneSynthese(valeurs);
+    if (estLigneFlexible(ligne)) {
+      flexiblesExistantes.push({ numero: index + 2, valeurs: ligne });
+      return;
+    }
     const cle = `${ligne[0] || ""}|${ligne[14] || ""}`;
     if (cle !== "|") parCle.set(cle, { numero: index + 2, valeurs: ligne });
   });
 
-  const modifiees = new Map();
+  const pointagesStandard = [];
+  const pointagesFlexibles = [];
   for (const pointage of pointages) {
+    if (estPointageFlexible(pointage)) pointagesFlexibles.push(pointage);
+    else pointagesStandard.push(pointage);
+  }
+
+  const modifiees = new Map();
+  for (const pointage of pointagesStandard) {
     const cle = cleSynthese(pointage);
     const precedente = modifiees.get(cle) || parCle.get(cle);
     modifiees.set(cle, {
@@ -471,26 +487,56 @@ async function ecrireSynthese(env, client, spreadsheetId, pointages) {
     });
   }
 
+  /* Une ligne par arrivée flexible : les pointages sont traités dans l'ordre
+     chronologique pour apparier les départs et clôturer les arrivées ouvertes. */
+  const etatFlexible = creerEtatSyntheseFlexible(flexiblesExistantes);
+  pointagesFlexibles
+    .slice()
+    .sort((a, b) => String(a.horodatage || "").localeCompare(String(b.horodatage || "")))
+    .forEach(pointage => appliquerPointageFlexible(etatFlexible, pointage));
+  const lignesFlexibles = etatFlexible.lignes.filter(ligne => ligne.touche);
+
   const aAjouter = [];
   const aModifier = [];
   const cellulesRouge = [];
   let prochaineLigne = (lecture.data?.values || []).length + 2;
   let enRetard = 0;
 
-  for (const { numero, valeurs } of modifiees.values()) {
+  const marquerRouge = (ligne, index) => {
+    cellulesRouge.push({
+      repeatCell: {
+        range: {
+          sheetId,
+          startRowIndex: ligne - 1,
+          endRowIndex: ligne,
+          startColumnIndex: index,
+          endColumnIndex: index + 1,
+        },
+        cell: {
+          userEnteredFormat: {
+            backgroundColor: { red: 1, green: 0.82, blue: 0.82 },
+            textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } },
+          },
+        },
+        fields: "userEnteredFormat(backgroundColor,textFormat)",
+      },
+    });
+  };
+
+  const ecrireLigne = (numero, valeurs, options = {}) => {
     const ligne = numero ?? prochaineLigne++;
     if (numero) aModifier.push({ range: `${NOM_SYNTHESE}!A${ligne}:P${ligne}`, values: [valeurs] });
     else aAjouter.push(valeurs);
 
-    /* On efface d'abord l'ancien fond des colonnes de retard : une mise à jour
-       ne doit pas conserver le rouge d'un pointage précédent devenu sans retard. */
+    /* On efface d'abord l'ancien fond des colonnes d'heures et de retard : une
+       mise à jour ne doit pas conserver le rouge d'un pointage devenu sans retard. */
     misesEnPage.push({
       repeatCell: {
         range: {
           sheetId,
           startRowIndex: ligne - 1,
           endRowIndex: ligne,
-          startColumnIndex: 7,
+          startColumnIndex: 3,
           endColumnIndex: 13,
         },
         cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } },
@@ -503,27 +549,23 @@ async function ecrireSynthese(env, client, spreadsheetId, pointages) {
       enRetard += 1;
       const colonnes = [7, 12, ...[8, 9, 10, 11].filter(index => (Number(valeurs[index]) || 0) > 0)]
         .filter((index, position, liste) => liste.indexOf(index) === position);
-      for (const index of colonnes) {
-        cellulesRouge.push({
-          repeatCell: {
-            range: {
-              sheetId,
-              startRowIndex: ligne - 1,
-              endRowIndex: ligne,
-              startColumnIndex: index,
-              endColumnIndex: index + 1,
-            },
-            cell: {
-              userEnteredFormat: {
-                backgroundColor: { red: 1, green: 0.82, blue: 0.82 },
-                textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } },
-              },
-            },
-            fields: "userEnteredFormat(backgroundColor,textFormat)",
-          },
-        });
-      }
+      for (const index of colonnes) marquerRouge(ligne, index);
     }
+
+    /* Départ flexible non enregistré : cellule « Non-marqué » en rouge. */
+    if (options.surlignerDepart) marquerRouge(ligne, 6);
+    if (options.surlignerArrivee) marquerRouge(ligne, 3);
+    return ligne;
+  };
+
+  for (const { numero, valeurs } of modifiees.values()) {
+    ecrireLigne(numero, valeurs);
+  }
+  for (const ligne of lignesFlexibles) {
+    ecrireLigne(ligne.numero, ligne.valeurs, {
+      surlignerDepart: ligne.surlignerDepart,
+      surlignerArrivee: ligne.surlignerArrivee,
+    });
   }
 
   if (aAjouter.length) {
@@ -551,7 +593,7 @@ async function ecrireSynthese(env, client, spreadsheetId, pointages) {
     });
   }
 
-  return { ok: true, lignes: modifiees.size, en_retard: enRetard };
+  return { ok: true, lignes: modifiees.size + lignesFlexibles.length, en_retard: enRetard };
 }
 
 /** Retrouve la ligne d'un pointage par son ID (colonne G), même si elle a bougé. */

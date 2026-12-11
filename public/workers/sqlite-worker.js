@@ -10,7 +10,7 @@
 import sqlite3InitModule from "/vendor/sqlite/sqlite3.mjs";
 
 const NOM_BASE = "/presence-local.db";
-const SCHEMA_VERSION = "8";
+const SCHEMA_VERSION = "9";
 
 let sqlite3 = null;
 let poolUtil = null;
@@ -31,6 +31,9 @@ const SCHEMA = `
     sheet_url      TEXT NOT NULL DEFAULT '',
     sheet_name     TEXT NOT NULL,
     type_appareil  TEXT NOT NULL CHECK (type_appareil IN ('mobile', 'pc', 'pc-empreinte')),
+    site           TEXT NOT NULL DEFAULT '',
+    type_societe   TEXT NOT NULL DEFAULT 'entreprise'
+                   CHECK (type_societe IN ('entreprise', 'universite')),
     cree_le        TEXT NOT NULL
   );
 
@@ -59,6 +62,8 @@ const SCHEMA = `
     debut_pause   TEXT NOT NULL DEFAULT '12:00',
     fin_pause     TEXT NOT NULL DEFAULT '14:00',
     heure_depart  TEXT NOT NULL DEFAULT '17:30',
+    mode          TEXT NOT NULL DEFAULT 'standard'
+                  CHECK (mode IN ('standard', 'flexible')),
     actif         INTEGER NOT NULL DEFAULT 1,
     cree_le       TEXT NOT NULL
   );
@@ -187,6 +192,19 @@ function migrer() {
     db.exec("ALTER TABLE sync_queue ADD COLUMN prochaine_tentative TEXT");
   }
 
+  /* Site et type de société : informations locales du poste (v9). */
+  const colonnesConfiguration = db
+    .selectObjects("PRAGMA table_info(configuration)")
+    .map(ligne => ligne.name);
+  if (!colonnesConfiguration.includes("site")) {
+    db.exec("ALTER TABLE configuration ADD COLUMN site TEXT NOT NULL DEFAULT ''");
+  }
+  if (!colonnesConfiguration.includes("type_societe")) {
+    db.exec(
+      "ALTER TABLE configuration ADD COLUMN type_societe TEXT NOT NULL DEFAULT 'entreprise'",
+    );
+  }
+
   /* Horaires par poste : ajout sur une base déjà installée sans perte de données. */
   const colonnesPostes = db.selectObjects("PRAGMA table_info(postes)").map(ligne => ligne.name);
   const horaires = {
@@ -201,6 +219,11 @@ function migrer() {
         `ALTER TABLE postes ADD COLUMN ${colonne} TEXT NOT NULL DEFAULT '${valeur}'`,
       );
     }
+  }
+
+  /* Mode « flexible » : arrivée/départ uniquement, sans horaires fixes. */
+  if (!colonnesPostes.includes("mode")) {
+    db.exec("ALTER TABLE postes ADD COLUMN mode TEXT NOT NULL DEFAULT 'standard'");
   }
 
   /* Photo de référence de l'employé et validation photo des pointages badge. */

@@ -32,7 +32,8 @@ interface EmployeLigne {
 interface ConfigurationLigne {
   spreadsheet_id: string;
   sheet_name: string;
-  type_appareil: string;
+  site: string;
+  type_societe: string;
 }
 
 interface JournalLigne {
@@ -68,7 +69,7 @@ export default function Parametres() {
   async function actualiser() {
     const [configs, lignes, etatsBiometrie, synchronisation, journalLocal] = await Promise.all([
       query<ConfigurationLigne>(
-        "SELECT spreadsheet_id, sheet_name, type_appareil FROM configuration LIMIT 1",
+        "SELECT spreadsheet_id, sheet_name, site, type_societe FROM configuration LIMIT 1",
       ),
       query<EmployeLigne>(
         `SELECT u.id, u.nom, u.prenom, u.email, u.matricule, u.statut_biometrie,
@@ -187,9 +188,13 @@ export default function Parametres() {
             <h2 className="font-semibold text-gray-900 dark:text-white">Poste configuré</h2>
             {configuration ? (
               <dl className="mt-3 grid gap-2 text-sm text-gray-600 dark:text-gray-300 sm:grid-cols-2">
+                <div><dt className="font-medium">Site</dt><dd>{configuration.site || "non renseigné"}</dd></div>
+                <div>
+                  <dt className="font-medium">Type de société</dt>
+                  <dd>{configuration.type_societe === "universite" ? "Université" : "Entreprise"}</dd>
+                </div>
                 <div><dt className="font-medium">Google Sheet</dt><dd className="break-all">{configuration.spreadsheet_id}</dd></div>
                 <div><dt className="font-medium">Onglet</dt><dd>{configuration.sheet_name}</dd></div>
-                <div><dt className="font-medium">Type d'appareil</dt><dd>{configuration.type_appareil}</dd></div>
               </dl>
             ) : (
               <p className="mt-2 text-sm text-gray-500">Configuration introuvable.</p>
@@ -198,7 +203,9 @@ export default function Parametres() {
               Le classeur cible est enregistré côté serveur : le poste ne peut pas choisir une autre destination.
               Chaque lot alimente aussi l’onglet « Synthèse » : une ligne par employé et par jour avec
               les heures d’arrivée, de pause et de départ, les retards détaillés, le total, les heures
-              travaillées, le matricule et les méthodes. Les colonnes en retard sont en rouge.
+              travaillées, le matricule et les méthodes. Les colonnes en retard sont en rouge. Pour un
+              poste flexible, une ligne est écrite par arrivée et son départ, avec « Non-marqué » en
+              rouge tant que le départ n’a pas été enregistré.
             </p>
           </section>
 

@@ -6,11 +6,16 @@ import { etapeMeta, etapesEtatInitial } from "./etatPoste";
 import { enTetesInstallation } from "./installation";
 
 export type TypeAppareil = "mobile" | "pc" | "pc-empreinte";
+export type TypeSociete = "entreprise" | "universite";
 
 export interface InformationsClasseur {
   spreadsheetId: string;
   sheetName: string;
   typeAppareil: TypeAppareil;
+  /** Nom du site de l'entreprise (une société peut avoir plusieurs sites). */
+  site: string;
+  /** Entreprise classique ou université (crée alors le poste Enseignant flexible). */
+  typeSociete: TypeSociete;
   sheetUrl: string;
   compteService: string;
 }
@@ -105,22 +110,28 @@ export function etapesInstallation(options: {
 }): EtapeTransaction[] {
   const { classeur, admin, maintenant } = options;
   const matricule = genererMatricule();
+  const site = classeur.site.trim();
+  const typeSociete = classeur.typeSociete;
 
-  return [
+  const etapes: EtapeTransaction[] = [
     {
       sql: `INSERT INTO configuration
-              (id, spreadsheet_id, sheet_url, sheet_name, type_appareil, cree_le)
-            VALUES (1, ?, ?, ?, ?, ?)
+              (id, spreadsheet_id, sheet_url, sheet_name, type_appareil, site, type_societe, cree_le)
+            VALUES (1, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
               spreadsheet_id = excluded.spreadsheet_id,
               sheet_url = excluded.sheet_url,
               sheet_name = excluded.sheet_name,
-              type_appareil = excluded.type_appareil`,
+              type_appareil = excluded.type_appareil,
+              site = excluded.site,
+              type_societe = excluded.type_societe`,
       bind: [
         classeur.spreadsheetId,
         classeur.sheetUrl,
         classeur.sheetName,
         classeur.typeAppareil,
+        site,
+        typeSociete,
         maintenant,
       ],
     },
@@ -131,6 +142,31 @@ export function etapesInstallation(options: {
             VALUES (?, ?, ?, ?, ?, ?, ?, 'admin', NULL, 'non_enrole', 1, ?)`,
       bind: [admin.id, admin.nom, admin.prenom, matricule, admin.email, admin.hash, admin.sel, maintenant],
     },
+  ];
+
+  /* Université : le poste Enseignant (flexible, arrivée/départ sans horaire fixe)
+     est créé par défaut pour ne pas bloquer l'enrôlement des enseignants. */
+  if (typeSociete === "universite") {
+    const idPoste = globalThis.crypto.randomUUID();
+    etapes.push({
+      sql: `INSERT INTO postes
+              (id, libelle, heure_arrivee, debut_pause, fin_pause, heure_depart, mode, actif, cree_le)
+            VALUES (?, 'Enseignant', '00:00', '00:00', '00:00', '00:00', 'flexible', 1, ?)
+            ON CONFLICT(libelle) DO UPDATE SET mode = 'flexible', actif = 1`,
+      bind: [idPoste, maintenant],
+    });
+    etapes.push({
+      sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'poste_cree', ?, ?, ?)",
+      bind: [
+        globalThis.crypto.randomUUID(),
+        idPoste,
+        "Enseignant · flexible (arrivée/départ) · créé automatiquement (université)",
+        maintenant,
+      ],
+    });
+  }
+
+  etapes.push(
     etapeMeta("etat_installation", "installe"),
     ...etapesEtatInitial(maintenant),
     {
@@ -138,9 +174,11 @@ export function etapesInstallation(options: {
       bind: [
         `${maintenant}-${admin.id}`,
         classeur.spreadsheetId,
-        `classeur=${classeur.spreadsheetId} · onglet=${classeur.sheetName} · appareil=${classeur.typeAppareil}`,
+        `classeur=${classeur.spreadsheetId} · onglet=${classeur.sheetName} · site=${site || "non_renseigne"} · societe=${typeSociete}`,
         maintenant,
       ],
     },
-  ];
+  );
+
+  return etapes;
 }
