@@ -319,7 +319,7 @@ export default function Wizard() {
               label="Nom du site"
               value={site}
               onChange={setSite}
-              placeholder="Ex. : Siège Abidjan, Campus Cocody"
+              placeholder="Ex. : Siège Lomé, Agbalépédo"
               hint="Une entreprise peut avoir plusieurs sites : indiquez le site de ce poste."
             />
             <label className="block">
