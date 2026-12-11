@@ -9,7 +9,41 @@
  * Toutes les fonctions sont asynchrones car D1 est une base distante.
  */
 
+import { chiffrerSecret, dechiffrerSecret } from "./chiffrement.js";
+
 const FORMAT_JETON = /^[A-Za-z0-9_-]{32,128}$/;
+const PREFIXE_CHIFFRE = "v1:";
+
+function estChiffre(valeur) {
+  return typeof valeur === "string" && valeur.startsWith(PREFIXE_CHIFFRE);
+}
+
+/**
+ * Chiffre une information de configuration avant son écriture dans D1.
+ * Sans `CLE_CHIFFREMENT` (développement uniquement), la valeur reste en clair :
+ * la production ne peut de toute façon pas écrire dans Google sans cette clé.
+ */
+async function protegerConfiguration(env, valeur, champ) {
+  if (estChiffre(valeur)) return valeur;
+  if (!env.CLE_CHIFFREMENT) {
+    console.warn(`[chiffrement] CLE_CHIFFREMENT manquant : ${champ} stocké en clair.`);
+    return String(valeur);
+  }
+  return chiffrerSecret(env.CLE_CHIFFREMENT, String(valeur));
+}
+
+/** Déchiffre une valeur ; les anciennes lignes en clair restent lisibles. */
+async function revelerConfiguration(env, valeur, champ) {
+  if (!estChiffre(valeur)) return valeur;
+  if (!env.CLE_CHIFFREMENT) {
+    throw new Error(`CLE_CHIFFREMENT manquant : configuration ${champ} illisible.`);
+  }
+  try {
+    return await dechiffrerSecret(env.CLE_CHIFFREMENT, valeur);
+  } catch {
+    throw new Error(`Configuration ${champ} illisible ou modifiée.`);
+  }
+}
 
 /** Format d'un jeton d'installation généré par le poste (base64url de 32 octets). */
 export function jetonValide(jeton) {
@@ -35,15 +69,41 @@ async function lireConfiguration(env) {
 export async function lireInstallationParJeton(env, jeton) {
   if (!jetonValide(jeton)) return null;
   const empreinte = await hashJeton(jeton);
-  return (
+  const ligne =
     (await env.DB.prepare(
       `SELECT id, jeton_hash, spreadsheet_id, sheet_name, type_appareil,
               derniere_connexion_sheets, cree_le, maj_le
          FROM installations WHERE jeton_hash = ?`,
     )
       .bind(empreinte)
-      .first()) ?? null
-  );
+      .first()) ?? null;
+  if (!ligne) return null;
+
+  const installation = {
+    ...ligne,
+    spreadsheet_id: await revelerConfiguration(env, ligne.spreadsheet_id, "de l'identifiant du classeur"),
+    sheet_name: await revelerConfiguration(env, ligne.sheet_name, "du nom de l'onglet"),
+  };
+
+  /* Une installation configurée avant le chiffrement est convertie à sa
+     première lecture : aucun classeur ni pointage n'est perdu. */
+  if (env.CLE_CHIFFREMENT && (!estChiffre(ligne.spreadsheet_id) || !estChiffre(ligne.sheet_name))) {
+    try {
+      await env.DB.prepare(
+        "UPDATE installations SET spreadsheet_id = ?, sheet_name = ? WHERE id = ?",
+      )
+        .bind(
+          await protegerConfiguration(env, installation.spreadsheet_id, "de l'identifiant du classeur"),
+          await protegerConfiguration(env, installation.sheet_name, "du nom de l'onglet"),
+          ligne.id,
+        )
+        .run();
+    } catch (erreur) {
+      console.error("[chiffrement] migration de l'installation impossible", erreur);
+    }
+  }
+
+  return installation;
 }
 
 /**
@@ -64,6 +124,16 @@ export async function revendiquerConfigurationLegacee(env, jeton) {
 
   const maintenant = new Date().toISOString();
   const empreinte = await hashJeton(jeton);
+  const spreadsheetId = await revelerConfiguration(
+    env,
+    ancienne.spreadsheet_id,
+    "de l'identifiant du classeur historique",
+  );
+  const sheetName = await revelerConfiguration(
+    env,
+    ancienne.sheet_name,
+    "du nom de l'onglet historique",
+  );
   await env.DB.batch([
     env.DB.prepare(
       `INSERT OR IGNORE INTO installations
@@ -73,8 +143,8 @@ export async function revendiquerConfigurationLegacee(env, jeton) {
     ).bind(
       crypto.randomUUID(),
       empreinte,
-      ancienne.spreadsheet_id,
-      ancienne.sheet_name,
+      await protegerConfiguration(env, spreadsheetId, "de l'identifiant du classeur"),
+      await protegerConfiguration(env, sheetName, "du nom de l'onglet"),
       ancienne.type_appareil,
       ancienne.derniere_connexion_sheets || maintenant,
       maintenant,
@@ -93,8 +163,8 @@ export async function revendiquerConfigurationLegacee(env, jeton) {
     ).bind(
       crypto.randomUUID(),
       "installation_legacy_recuperee",
-      ancienne.spreadsheet_id,
-      `jeton=${empreinte.slice(0, 12)} · onglet=${ancienne.sheet_name}`,
+      spreadsheetId,
+      `jeton=${empreinte.slice(0, 12)} · onglet=${sheetName}`,
       maintenant,
     ),
   ]);
@@ -112,6 +182,15 @@ export async function configurerInstallation(
   const maintenant = new Date().toISOString();
   const empreinte = await hashJeton(jeton);
   const connexion = prouverConnexion ? maintenant : null;
+  /* Les deux identifiants qui pilotent les écritures Google sont chiffrés
+     avant d'entrer dans D1 : une modification de la base rend la ligne
+     indéchiffrable (AES-GCM authentifie chaque valeur). */
+  const spreadsheetIdChiffre = await protegerConfiguration(
+    env,
+    spreadsheetId,
+    "de l'identifiant du classeur",
+  );
+  const sheetNameChiffre = await protegerConfiguration(env, sheetName, "du nom de l'onglet");
 
   await env.DB.prepare(
     `INSERT INTO installations
@@ -129,8 +208,8 @@ export async function configurerInstallation(
     .bind(
       crypto.randomUUID(),
       empreinte,
-      spreadsheetId,
-      sheetName,
+      spreadsheetIdChiffre,
+      sheetNameChiffre,
       typeAppareil,
       connexion,
       maintenant,

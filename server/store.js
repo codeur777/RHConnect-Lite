@@ -12,12 +12,70 @@
 
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import {
+  chiffrerSecret,
+  cleChiffrementValide,
+  dechiffrerSecret,
+  genererCleChiffrement,
+} from "./chiffrement.js";
 
 const DOSSIER_DONNEES = join(dirname(fileURLToPath(import.meta.url)), "data");
 mkdirSync(DOSSIER_DONNEES, { recursive: true });
+
+/**
+ * Clé de chiffrement de la configuration serveur.
+ * `CLE_CHIFFREMENT` est prioritaire (déploiement) ; en développement local, une
+ * clé est générée une seule fois dans `server/data/` (dossier ignoré par Git).
+ */
+const FICHIER_CLE = join(DOSSIER_DONNEES, "cle-chiffrement.txt");
+const PREFIXE_CHIFFRE = "v1:";
+let cleMemoire = null;
+
+function cleChiffrement() {
+  if (cleMemoire) return cleMemoire;
+  const environnement = String(process.env.CLE_CHIFFREMENT || "").trim();
+  if (environnement) {
+    if (!cleChiffrementValide(environnement)) {
+      throw new Error("CLE_CHIFFREMENT invalide : 32 octets base64 attendus.");
+    }
+    cleMemoire = environnement;
+    return cleMemoire;
+  }
+  if (existsSync(FICHIER_CLE)) {
+    const lue = readFileSync(FICHIER_CLE, "utf8").trim();
+    if (cleChiffrementValide(lue)) {
+      cleMemoire = lue;
+      return cleMemoire;
+    }
+  }
+  const generee = genererCleChiffrement();
+  writeFileSync(FICHIER_CLE, `${generee}\n`, { mode: 0o600 });
+  cleMemoire = generee;
+  return cleMemoire;
+}
+
+function estChiffre(valeur) {
+  return typeof valeur === "string" && valeur.startsWith(PREFIXE_CHIFFRE);
+}
+
+/** Chiffre une valeur de configuration avant son écriture dans la base. */
+function protegerConfiguration(valeur) {
+  if (estChiffre(valeur)) return valeur;
+  return chiffrerSecret(cleChiffrement(), String(valeur));
+}
+
+/** Déchiffre une valeur ; les anciennes lignes en clair restent lisibles. */
+function revelerConfiguration(valeur, champ) {
+  if (!estChiffre(valeur)) return valeur;
+  try {
+    return dechiffrerSecret(cleChiffrement(), valeur);
+  } catch {
+    throw new Error(`Configuration ${champ} illisible ou modifiée.`);
+  }
+}
 
 export const db = new DatabaseSync(join(DOSSIER_DONNEES, "registre.db"));
 
@@ -198,15 +256,32 @@ function lireConfiguration() {
 /** Installation associée au jeton envoyé par le poste, ou null. */
 export function lireInstallationParJeton(jeton) {
   if (!jetonValide(jeton)) return null;
-  return (
+  const ligne =
     db
       .prepare(
         `SELECT id, jeton_hash, spreadsheet_id, sheet_name, type_appareil,
                 derniere_connexion_sheets, cree_le, maj_le
            FROM installations WHERE jeton_hash = ?`,
       )
-      .get(hashJeton(jeton)) ?? null
-  );
+      .get(hashJeton(jeton)) ?? null;
+  if (!ligne) return null;
+
+  const installation = {
+    ...ligne,
+    spreadsheet_id: revelerConfiguration(ligne.spreadsheet_id, "de l'identifiant du classeur"),
+    sheet_name: revelerConfiguration(ligne.sheet_name, "du nom de l'onglet"),
+  };
+
+  /* Les installations créées avant le chiffrement sont converties à la
+     première lecture, sans changer leur classeur ni leurs pointages. */
+  if (!estChiffre(ligne.spreadsheet_id) || !estChiffre(ligne.sheet_name)) {
+    db.prepare("UPDATE installations SET spreadsheet_id = ?, sheet_name = ? WHERE id = ?").run(
+      protegerConfiguration(installation.spreadsheet_id),
+      protegerConfiguration(installation.sheet_name),
+      ligne.id,
+    );
+  }
+  return installation;
 }
 
 /**
@@ -225,6 +300,11 @@ export function revendiquerConfigurationLegacee(jeton) {
 
   const maintenant = new Date().toISOString();
   const empreinte = hashJeton(jeton);
+  const spreadsheetId = revelerConfiguration(
+    ancienne.spreadsheet_id,
+    "de l'identifiant du classeur historique",
+  );
+  const sheetName = revelerConfiguration(ancienne.sheet_name, "du nom de l'onglet historique");
   db.prepare(
     `INSERT INTO installations
        (id, jeton_hash, spreadsheet_id, sheet_name, type_appareil, derniere_connexion_sheets, cree_le, maj_le)
@@ -232,8 +312,8 @@ export function revendiquerConfigurationLegacee(jeton) {
   ).run(
     randomUUID(),
     empreinte,
-    ancienne.spreadsheet_id,
-    ancienne.sheet_name,
+    protegerConfiguration(spreadsheetId),
+    protegerConfiguration(sheetName),
     ancienne.type_appareil,
     ancienne.derniere_connexion_sheets || maintenant,
     maintenant,
@@ -246,8 +326,8 @@ export function revendiquerConfigurationLegacee(jeton) {
   db.prepare(`UPDATE evenements_sync SET installation_hash = ? WHERE installation_hash = ''`).run(empreinte);
   journaliser(
     "installation_legacy_recuperee",
-    ancienne.spreadsheet_id,
-    `jeton=${empreinte.slice(0, 12)} · onglet=${ancienne.sheet_name}`,
+    spreadsheetId,
+    `jeton=${empreinte.slice(0, 12)} · onglet=${sheetName}`,
   );
   return lireInstallationParJeton(jeton);
 }
@@ -276,8 +356,8 @@ export function configurerInstallation(
   ).run(
     randomUUID(),
     empreinte,
-    spreadsheetId,
-    sheetName,
+    protegerConfiguration(spreadsheetId),
+    protegerConfiguration(sheetName),
     typeAppareil,
     connexion,
     maintenant,
