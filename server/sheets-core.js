@@ -13,11 +13,12 @@ export const COLONNES = [
   "Statut",
   "ID",
   "Synchronisé le",
+  "Site",
 ];
 
 export const NOM_SYNTHESE = "Synthèse";
 
-/** Structure demandée : 14 colonnes métier + matricule et méthodes conservées. */
+/** Structure demandée : 14 colonnes métier + matricule, méthodes et site. */
 export const COLONNES_SYNTHESE = [
   "Date",
   "Employé",
@@ -35,6 +36,7 @@ export const COLONNES_SYNTHESE = [
   "Heures travaillées",
   "Matricule",
   "Méthodes",
+  "Site",
 ];
 
 const INDEX_HEURE = { arrivee: 3, pause: 4, reprise: 5, depart: 6 };
@@ -110,6 +112,7 @@ export function construireLigneSynthese(pointage, existante = []) {
   ligne[1] = pointage.employe || ligne[1];
   ligne[2] = pointage.poste || ligne[2];
   ligne[14] = pointage.matricule || ligne[14];
+  ligne[16] = pointage.site || ligne[16];
 
   const indexHeure = INDEX_HEURE[pointage.type];
   if (indexHeure !== undefined && pointage.heure_locale) {
@@ -237,6 +240,7 @@ export function appliquerPointageFlexible(etat, pointage) {
   const matricule = pointage.matricule || pointage.employe || "";
   const identite = pointage.employe || "";
   const poste = pointage.poste || "";
+  const site = pointage.site || "";
 
   const correspond = ligne =>
     ligne.valeurs[0] === date && ligne.valeurs[14] === matricule && estLigneFlexible(ligne.valeurs);
@@ -251,6 +255,7 @@ export function appliquerPointageFlexible(etat, pointage) {
     if (existante) {
       existante.valeurs[1] = identite || existante.valeurs[1];
       existante.valeurs[2] = poste || existante.valeurs[2];
+      existante.valeurs[16] = site || existante.valeurs[16];
       ajouterMethode(existante.valeurs, pointage);
       existante.touche = true;
       return existante;
@@ -273,6 +278,7 @@ export function appliquerPointageFlexible(etat, pointage) {
     valeurs[3] = heure;
     valeurs[7] = STATUT_FLEXIBLE;
     valeurs[14] = matricule;
+    valeurs[16] = site;
     ajouterMethode(valeurs, pointage);
     const ligne = {
       numero: null,
@@ -299,6 +305,7 @@ export function appliquerPointageFlexible(etat, pointage) {
     if (ouverte) {
       ouverte.valeurs[6] = heure;
       ouverte.valeurs[13] = heuresTravaillees(ouverte.valeurs[3], heure);
+      ouverte.valeurs[16] = site || ouverte.valeurs[16];
       ajouterMethode(ouverte.valeurs, pointage);
       ouverte.touche = true;
       return ouverte;
@@ -319,6 +326,7 @@ export function appliquerPointageFlexible(etat, pointage) {
     valeurs[6] = heure;
     valeurs[7] = STATUT_FLEXIBLE;
     valeurs[14] = matricule;
+    valeurs[16] = site;
     ajouterMethode(valeurs, pointage);
     const ligne = {
       numero: null,

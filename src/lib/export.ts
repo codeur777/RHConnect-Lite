@@ -21,6 +21,7 @@ export const COLONNES_EXPORT = [
   "Statut",
   "ID",
   "Synchronisé le",
+  "Site",
 ] as const;
 
 type ValeurCellule = string | number | null | undefined;
@@ -48,6 +49,7 @@ interface LignePointage {
   identite: string;
   id: string;
   synced_at: string | null;
+  site: string | null;
 }
 
 /** Lit les pointages locaux : aucune donnée du code client ne quitte le poste. */
@@ -55,7 +57,8 @@ async function lirePointages(): Promise<LigneExport[]> {
   const pointages = await query<LignePointage>(`
     SELECT pt.id, pt.type, pt.methode, pt.identite, pt.detected_at,
            sq.synced_at, u.matricule, u.prenom, u.nom,
-           p.libelle AS poste_libelle
+           p.libelle AS poste_libelle,
+           (SELECT site FROM configuration LIMIT 1) AS site
       FROM pointages pt
       JOIN utilisateurs u ON u.id = pt.utilisateur_id
       LEFT JOIN postes p ON p.id = u.poste_id
@@ -80,6 +83,7 @@ async function lirePointages(): Promise<LigneExport[]> {
     Statut: statutMetier(String(pointage.type || "")),
     ID: String(pointage.id || ""),
     "Synchronisé le": pointage.synced_at ? String(pointage.synced_at) : "",
+    Site: String(pointage.site || ""),
   }));
 }
 
@@ -106,6 +110,7 @@ const LARGEURS: Record<(typeof COLONNES_EXPORT)[number], number> = {
   Statut: 14,
   ID: 38,
   "Synchronisé le": 26,
+  Site: 24,
 };
 
 /** Génère et télécharge le `.xlsx` des pointages ; retourne un résumé pour l'interface. */

@@ -251,6 +251,8 @@ async function routePointages(request, env) {
         (typeof pointage.employe !== "string" || pointage.employe.length > 200)) ||
       (pointage?.poste !== undefined &&
         (typeof pointage.poste !== "string" || pointage.poste.length > 120)) ||
+      (pointage?.site !== undefined &&
+        (typeof pointage.site !== "string" || pointage.site.length > 120)) ||
       (pointage?.retard_minutes !== undefined &&
         posteMode !== "flexible" &&
         (!Number.isFinite(retard) || retard < 0 || retard > 1440))
@@ -287,6 +289,7 @@ async function routePointages(request, env) {
         matricule: String(pointage.matricule || ""),
         employe: String(pointage.employe || ""),
         poste: String(pointage.poste || ""),
+        site: String(pointage.site || "").slice(0, 120),
         poste_mode: posteMode,
         retard_minutes: posteMode === "flexible" ? 0 : Number.isFinite(retard) ? retard : 0,
         statut_validation: ["a_valider", "valide", "rejete"].includes(
@@ -344,6 +347,7 @@ async function routePointages(request, env) {
         pointage.statut,
         pointage.id,
         maintenant,
+        sansFormule(pointage.site || ""),
       ]);
       const resultat = await ecrireLignes(env, {
         spreadsheetId: installation.spreadsheet_id,
@@ -482,6 +486,7 @@ async function routeValidationPointage(request, env) {
     matricule: String(pointage.matricule || "").slice(0, 80),
     employe: String(pointage.employe || "").slice(0, 200),
     poste: String(pointage.poste || "").slice(0, 120),
+    site: String(pointage.site || "").slice(0, 120),
     poste_mode: posteMode,
     retard_minutes:
       posteMode === "flexible"
@@ -534,7 +539,7 @@ async function routeValidationPointage(request, env) {
   }
 }
 
-/** Export des lignes A:H de l'installation appelante uniquement. */
+/** Export des lignes A:I de l'installation appelante uniquement. */
 async function routeExport(request, env) {
   if (await limiteDepassee(request, env)) {
     return json({ erreur: "trop_de_tentatives", retry_after: 60 }, 429);

@@ -154,6 +154,7 @@ function assurerColonne(table, colonne, definition) {
   if (!presentes.includes(colonne)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${colonne} ${definition}`);
 }
 assurerColonne("pointages_sync", "installation_hash", "TEXT NOT NULL DEFAULT ''");
+assurerColonne("pointages_sync", "site", "TEXT NOT NULL DEFAULT ''");
 assurerColonne("evenements_sync", "installation_hash", "TEXT NOT NULL DEFAULT ''");
 db.exec(
   `CREATE INDEX IF NOT EXISTS idx_pointages_sync_installation
@@ -394,9 +395,9 @@ export function idsDejaSynchronises(ids, jetonHash) {
 export function enregistrerPointagesRecus(lignes, jetonHash) {
   const insertion = db.prepare(`
     INSERT OR IGNORE INTO pointages_sync
-      (id, horodatage, poste, type, methode, identite, statut, synchronise_le,
+      (id, horodatage, poste, site, type, methode, identite, statut, synchronise_le,
        sheet_ligne_id, installation_hash)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const evenement = db.prepare(`
     INSERT OR IGNORE INTO evenements_sync
@@ -413,6 +414,7 @@ export function enregistrerPointagesRecus(lignes, jetonHash) {
         ligne.id,
         ligne.horodatage,
         ligne.poste || "",
+        ligne.site || "",
         ligne.type,
         ligne.methode,
         ligne.identite,
@@ -446,13 +448,13 @@ export function supprimerPointageRecu(id, jetonHash) {
   );
 }
 
-/** Lignes A:H de cette installation seulement. */
+/** Lignes A:I de cette installation seulement. */
 export function listerPointagesRecus(jetonHash, limite = 5000) {
   return db
     .prepare(
       `SELECT horodatage AS "Horodatage", poste AS "Poste", type AS "Type",
               methode AS "Méthode", identite AS "Identité", statut AS "Statut",
-              id AS "ID", synchronise_le AS "Synchronisé le"
+              id AS "ID", synchronise_le AS "Synchronisé le", site AS "Site"
          FROM pointages_sync
         WHERE installation_hash = ?
         ORDER BY horodatage DESC

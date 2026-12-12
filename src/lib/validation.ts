@@ -68,6 +68,7 @@ export function payloadPointage(pointage: Pointage) {
     matricule: pointage.matricule || "",
     employe: `${pointage.prenom || ""} ${pointage.nom || ""}`.trim(),
     poste: pointage.poste_libelle || "",
+    site: pointage.site || "",
     poste_mode: flexible ? "flexible" : "standard",
     retard_minutes: retard,
   };

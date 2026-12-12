@@ -276,13 +276,14 @@ export async function enregistrerPointagesRecus(env, lignes, jetonHash) {
       instructions.push(
         env.DB.prepare(
           `INSERT OR IGNORE INTO pointages_sync
-             (id, horodatage, poste, type, methode, identite, statut, synchronise_le,
+             (id, horodatage, poste, site, type, methode, identite, statut, synchronise_le,
               sheet_ligne_id, installation_hash)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           ligne.id,
           ligne.horodatage,
           ligne.poste || "",
+          ligne.site || "",
           ligne.type,
           ligne.methode,
           ligne.identite,
@@ -328,12 +329,12 @@ export async function supprimerPointageRecu(env, id, jetonHash) {
   ]);
 }
 
-/** Lignes A:H de cette installation seulement. */
+/** Lignes A:I de cette installation seulement. */
 export async function listerPointagesRecus(env, jetonHash, limite = 5000) {
   const { results } = await env.DB.prepare(
     `SELECT horodatage AS "Horodatage", poste AS "Poste", type AS "Type",
             methode AS "Méthode", identite AS "Identité", statut AS "Statut",
-            id AS "ID", synchronise_le AS "Synchronisé le"
+            id AS "ID", synchronise_le AS "Synchronisé le", site AS "Site"
        FROM pointages_sync
       WHERE installation_hash = ?
       ORDER BY horodatage DESC

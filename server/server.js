@@ -233,6 +233,8 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         (typeof pointage.employe !== "string" || pointage.employe.length > 200)) ||
       (pointage?.poste !== undefined &&
         (typeof pointage.poste !== "string" || pointage.poste.length > 120)) ||
+      (pointage?.site !== undefined &&
+        (typeof pointage.site !== "string" || pointage.site.length > 120)) ||
       (pointage?.retard_minutes !== undefined &&
         posteMode !== "flexible" &&
         (!Number.isFinite(retard) || retard < 0 || retard > 1440))
@@ -271,6 +273,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         matricule: String(pointage.matricule || ""),
         employe: String(pointage.employe || ""),
         poste: String(pointage.poste || ""),
+        site: String(pointage.site || "").slice(0, 120),
         poste_mode: posteMode,
         retard_minutes: posteMode === "flexible" ? 0 : Number.isFinite(retard) ? retard : 0,
         statut_validation: ["a_valider", "valide", "rejete"].includes(
@@ -327,6 +330,7 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         pointage.statut,
         pointage.id,
         maintenant,
+        sansFormule(pointage.site || ""),
       ]);
       const resultat = await ecrireLignes({
         spreadsheetId: installation.spreadsheet_id,
@@ -454,6 +458,7 @@ app.post("/api/pointages/valider", antiForceBrute, async (requete, reponse) => {
     matricule: String(pointage.matricule || "").slice(0, 80),
     employe: String(pointage.employe || "").slice(0, 200),
     poste: String(pointage.poste || "").slice(0, 120),
+    site: String(pointage.site || "").slice(0, 120),
     poste_mode: posteMode,
     retard_minutes:
       posteMode === "flexible"
@@ -499,7 +504,7 @@ app.post("/api/pointages/valider", antiForceBrute, async (requete, reponse) => {
   }
 });
 
-/** Export des lignes A:H de l'installation appelante uniquement. */
+/** Export des lignes A:I de l'installation appelante uniquement. */
 app.get("/api/client/export", antiForceBrute, (requete, reponse) => {
   const installation = installationDepuisRequete(requete, reponse);
   if (!installation) return;

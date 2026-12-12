@@ -309,13 +309,14 @@ async function rejouerValidations(): Promise<ResultatValidations> {
 }
 
 async function executerSync(tailleLot: number, declencheur: string): Promise<ResultatSync> {
-  const configurations = await query<{ spreadsheet_id: string; sheet_name: string }>(
-    "SELECT spreadsheet_id, sheet_name FROM configuration LIMIT 1",
+  const configurations = await query<{ spreadsheet_id: string; sheet_name: string; site: string }>(
+    "SELECT spreadsheet_id, sheet_name, site FROM configuration LIMIT 1",
   );
   const configuration = configurations[0];
   if (!configuration) {
     return { ok: false, message: "Poste non configuré : synchronisation impossible.", envoyes: 0, deja_synchronises: 0 };
   }
+  const site = String(configuration.site || "").trim();
 
   const file = await lireFileAttente(tailleLot);
   const maintenant = new Date().toISOString();
@@ -389,6 +390,7 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
           matricule: String(pointage.matricule || ""),
           employe: `${pointage.prenom || ""} ${pointage.nom || ""}`.trim(),
           poste: String(pointage.poste_libelle || ""),
+          site,
           poste_mode: pointage.poste_mode === "flexible" ? "flexible" : "standard",
           retard_minutes: retardArrivee(pointage),
           date_max_vue: pointage.date_max_vue,

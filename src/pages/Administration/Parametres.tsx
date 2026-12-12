@@ -5,6 +5,7 @@ import ParametresGate from "../../components/pointage/ParametresGate";
 import { useToast } from "../../context/toast";
 import { ChevronLeftIcon, DownloadIcon } from "../../icons";
 import { reinitialiserBiometrie, listerEtatsBiometries } from "../../lib/biometrie";
+import { mettreAJourSite } from "../../lib/config";
 import { query } from "../../lib/db";
 import {
   enregistrerConfigurationAgent,
@@ -51,6 +52,8 @@ export default function Parametres() {
   const toast = useToast();
   const [autorise, setAutorise] = useState(false);
   const [configuration, setConfiguration] = useState<ConfigurationLigne | null>(null);
+  const [site, setSite] = useState("");
+  const [occupeSite, setOccupeSite] = useState(false);
   const [employes, setEmployes] = useState<EmployeLigne[]>([]);
   const [urlAgent, setUrlAgent] = useState(() => lireConfigurationAgent().url);
   const [jetonAgent, setJetonAgent] = useState(() => lireConfigurationAgent().token);
@@ -91,7 +94,9 @@ export default function Parametres() {
       etatSynchronisation(),
       query<JournalLigne>("SELECT id, action, cible, detail, date FROM journal ORDER BY date DESC LIMIT 20"),
     ]);
-    setConfiguration(configs[0] ?? null);
+    const conf = configs[0] ?? null;
+    setConfiguration(conf);
+    setSite(conf?.site ?? "");
     setEmployes(
       lignes.map(employe => ({
         ...employe,
@@ -151,6 +156,21 @@ export default function Parametres() {
     }
   }
 
+  async function enregistrerSite() {
+    if (!configuration) return;
+    setOccupeSite(true);
+    try {
+      const valeur = await mettreAJourSite(site);
+      setSite(valeur);
+      setConfiguration(etat => (etat ? { ...etat, site: valeur } : etat));
+      notifier(valeur ? `Site enregistré : ${valeur}.` : "Nom du site effacé.");
+    } catch (erreur) {
+      toast.erreur(String(erreur));
+    } finally {
+      setOccupeSite(false);
+    }
+  }
+
   async function exporterExcel() {
     try {
       const resultat = await exporterPointagesXlsx();
@@ -187,15 +207,45 @@ export default function Parametres() {
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
             <h2 className="font-semibold text-gray-900 dark:text-white">Poste configuré</h2>
             {configuration ? (
-              <dl className="mt-3 grid gap-2 text-sm text-gray-600 dark:text-gray-300 sm:grid-cols-2">
-                <div><dt className="font-medium">Site</dt><dd>{configuration.site || "non renseigné"}</dd></div>
-                <div>
-                  <dt className="font-medium">Type de société</dt>
-                  <dd>{configuration.type_societe === "universite" ? "Université" : "Entreprise"}</dd>
+              <>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <label className="text-sm sm:col-span-2">
+                    <span className="font-medium text-gray-700 dark:text-gray-200">Nom du site</span>
+                    <div className="mt-1 flex flex-wrap gap-3">
+                      <input
+                        value={site}
+                        onChange={evenement => setSite(evenement.target.value)}
+                        maxLength={120}
+                        placeholder="Ex. : Siège Lomé, Agbalépédo"
+                        className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={enregistrerSite}
+                        disabled={occupeSite}
+                        className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                      >
+                        {occupeSite ? "Enregistrement…" : "Enregistrer le site"}
+                      </button>
+                    </div>
+                    <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                      Ce nom est local à ce poste et sera envoyé dans la colonne « Site » du Google Sheet.
+                    </span>
+                  </label>
+                  <div className="text-sm text-gray-600 dark:text-gray-300">
+                    <dt className="font-medium">Type de société</dt>
+                    <dd>{configuration.type_societe === "universite" ? "Université" : "Entreprise"}</dd>
+                  </div>
+                  <div className="text-sm text-gray-600 dark:text-gray-300">
+                    <dt className="font-medium">Onglet</dt>
+                    <dd>{configuration.sheet_name}</dd>
+                  </div>
+                  <div className="text-sm text-gray-600 dark:text-gray-300 sm:col-span-2">
+                    <dt className="font-medium">Google Sheet</dt>
+                    <dd className="break-all">{configuration.spreadsheet_id}</dd>
+                  </div>
                 </div>
-                <div><dt className="font-medium">Google Sheet</dt><dd className="break-all">{configuration.spreadsheet_id}</dd></div>
-                <div><dt className="font-medium">Onglet</dt><dd>{configuration.sheet_name}</dd></div>
-              </dl>
+              </>
             ) : (
               <p className="mt-2 text-sm text-gray-500">Configuration introuvable.</p>
             )}
@@ -203,7 +253,7 @@ export default function Parametres() {
               Le classeur cible est enregistré côté serveur : le poste ne peut pas choisir une autre destination.
               Chaque lot alimente aussi l’onglet « Synthèse » : une ligne par employé et par jour avec
               les heures d’arrivée, de pause et de départ, les retards détaillés, le total, les heures
-              travaillées, le matricule et les méthodes. Les colonnes en retard sont en rouge. Pour un
+              travaillées, le matricule, les méthodes et le site. Les colonnes en retard sont en rouge. Pour un
               poste flexible, une ligne est écrite par arrivée et son départ, avec « Non-marqué » en
               rouge tant que le départ n’a pas été enregistré.
             </p>
@@ -252,7 +302,7 @@ export default function Parametres() {
               </button>
             </div>
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              Colonnes A:I : Matricule, Employé, Poste, Type, Méthode, Identité, Statut, ID, Synchronisé le.
+              Colonnes A:J : Matricule, Employé, Poste, Type, Méthode, Identité, Statut, ID, Synchronisé le, Site.
               Seuls les pointages de la base locale sont exportés : aucun code client ni donnée de licence.
             </p>
           </section>

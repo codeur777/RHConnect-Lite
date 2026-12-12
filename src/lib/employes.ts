@@ -68,6 +68,7 @@ export interface Pointage {
   poste_libelle: string | null;
   heure_arrivee: string | null;
   poste_mode: ModePoste;
+  site: string | null;
   type: string;
   detected_at: string;
   methode: string;
@@ -501,6 +502,7 @@ export async function listerPointages(): Promise<Pointage[]> {
   return query<Pointage>(`
     SELECT pt.id, u.nom, u.prenom, u.matricule, u.photo AS photo_employe,
            p.libelle AS poste_libelle, p.heure_arrivee, COALESCE(p.mode, 'standard') AS poste_mode,
+           (SELECT site FROM configuration LIMIT 1) AS site,
            pt.type, pt.detected_at, pt.methode, pt.identite,
            pt.statut_sync, pt.statut_validation, pt.photo_capture, pt.sheet_ligne_id,
            sq.synced_at, sq.tentatives, sq.dernier_erreur

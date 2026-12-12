@@ -357,7 +357,7 @@ export default function Wizard() {
             </p>
             {configPublic && (
               <p className="text-xs text-gray-500 dark:text-gray-400">
-                Colonnes attendues (A:H) : {configPublic.colonnes.join(" | ")}
+                Colonnes attendues (A:I) : {configPublic.colonnes.join(" | ")}
               </p>
             )}
             <div className="flex justify-end">

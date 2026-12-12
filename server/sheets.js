@@ -3,7 +3,7 @@
  * compte de service. La clé JSON n'est jamais envoyée au navigateur.
  *
  * Deux onglets sont alimentés :
- *   - l'onglet configuré : journal A:H, une ligne par pointage (poste inclus) ;
+ *   - l'onglet configuré : journal A:I, une ligne par pointage (poste et site inclus) ;
  *   - l'onglet « Synthèse » : une ligne par employé et par jour, avec les heures,
  *     les différents retards, le total et les heures travaillées. Les colonnes
  *     en retard reçoivent un fond rouge.
@@ -164,13 +164,13 @@ async function obtenirOnglet(client, spreadsheetId, sheetName) {
 }
 
 /**
- * Garantit la présence de la ligne d'en-tête A:H. Si l'onglet contient déjà
+ * Garantit la présence de la ligne d'en-tête A:I. Si l'onglet contient déjà
  * des pointages sans en-tête, une ligne est insérée en haut pour ne rien
  * écraser ; les données existantes sont conservées et décalées d'une ligne.
  */
 async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
   const lecture = await client.request({
-    url: `${urlOnglet(spreadsheetId, sheetName)}!A1:H1`,
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A1:I1`,
     method: "GET",
   });
   const premiere = lecture.data?.values?.[0] || [];
@@ -199,7 +199,7 @@ async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
     }
 
     await client.request({
-      url: `${urlOnglet(spreadsheetId, sheetName)}!A1:H1`,
+      url: `${urlOnglet(spreadsheetId, sheetName)}!A1:I1`,
       method: "PUT",
       params: { valueInputOption: "RAW" },
       data: { values: [COLONNES] },
@@ -247,7 +247,7 @@ export async function testerClasseur({ spreadsheetId, sheetName }) {
 
   const maintenant = new Date().toISOString();
   const ajout = await client.request({
-    url: `${urlOnglet(spreadsheetId, sheetName)}!A:H:append`,
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A:I:append`,
     method: "POST",
     params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
     data: {
@@ -261,6 +261,7 @@ export async function testerClasseur({ spreadsheetId, sheetName }) {
           "a_supprimer",
           "TEST-INSTALLATION",
           sansFormule(maintenant),
+          "",
         ],
       ],
     },
@@ -323,14 +324,14 @@ async function ecrireSynthese(client, spreadsheetId, pointages) {
 
   /* Les en-têtes sont réécrits à chaque lot : migre un ancien onglet 11 colonnes. */
   await client.request({
-    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A1:P1`,
+    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A1:Q1`,
     method: "PUT",
     params: { valueInputOption: "RAW" },
     data: { values: [COLONNES_SYNTHESE] },
   });
   misesEnPage.push({
     repeatCell: {
-      range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 16 },
+      range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 17 },
       cell: {
         userEnteredFormat: {
           backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 },
@@ -358,7 +359,7 @@ async function ecrireSynthese(client, spreadsheetId, pointages) {
   }
 
   const lecture = await client.request({
-    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A2:P5000`,
+    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A2:Q5000`,
     method: "GET",
   });
   const parCle = new Map();
@@ -428,7 +429,7 @@ async function ecrireSynthese(client, spreadsheetId, pointages) {
 
   const ecrireLigne = (numero, valeurs, options = {}) => {
     const ligne = numero ?? prochaineLigne++;
-    if (numero) aModifier.push({ range: `${NOM_SYNTHESE}!A${ligne}:P${ligne}`, values: [valeurs] });
+    if (numero) aModifier.push({ range: `${NOM_SYNTHESE}!A${ligne}:Q${ligne}`, values: [valeurs] });
     else aAjouter.push(valeurs);
 
     /* On efface d'abord l'ancien fond des colonnes d'heures et de retard : une
@@ -473,7 +474,7 @@ async function ecrireSynthese(client, spreadsheetId, pointages) {
 
   if (aAjouter.length) {
     await client.request({
-      url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A:P:append`,
+      url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A:Q:append`,
       method: "POST",
       params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
       data: { values: aAjouter },
@@ -512,7 +513,7 @@ async function trouverLigneParId(client, spreadsheetId, sheetName, id) {
   return null;
 }
 
-/** Applique une couleur de fond à une ligne complète A:H. */
+/** Applique une couleur de fond à une ligne complète A:I. */
 async function colorerLigne(client, spreadsheetId, sheetId, numero, couleur) {
   await client.request({
     url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
@@ -599,7 +600,7 @@ export async function traiterValidation({ spreadsheetId, sheetName, id, action, 
 
 /**
  * Écriture réelle des pointages. `ids` permet de renvoyer la ligne Sheets
- * attribuée à chaque pointage (colonne ID de la ligne A:H). `pointages`
+ * attribuée à chaque pointage (colonne ID de la ligne A:I). `pointages`
  * contient les données structurées nécessaires à l'onglet Synthèse.
  * `idsAValider` : lignes badge colorées en orange et exclues de la Synthèse
  * jusqu'à la décision de l'Administrateur.
@@ -636,7 +637,7 @@ export async function ecrireLignes({
   const valeurs = lignes.map(ligne => ligne.map(sansFormule));
 
   const reponse = await client.request({
-    url: `${urlOnglet(spreadsheetId, sheetName)}!A:H:append`,
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A:I:append`,
     method: "POST",
     params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
     data: { values: valeurs },

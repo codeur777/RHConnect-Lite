@@ -93,6 +93,18 @@ export async function estInstalle(): Promise<boolean> {
   return etat === "installe";
 }
 
+/** Met à jour le nom du site sur ce poste (donnée locale uniquement). */
+export async function mettreAJourSite(site: string): Promise<string> {
+  const propre = site.trim().slice(0, 120);
+  const maintenant = new Date().toISOString();
+  await query("UPDATE configuration SET site = ? WHERE id = 1", [propre]);
+  await query(
+    "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'site_modifie', 'configuration', ?, ?)",
+    [globalThis.crypto.randomUUID(), `site=${propre || "non_renseigne"}`, maintenant],
+  );
+  return propre;
+}
+
 export async function compteAdminExiste(): Promise<boolean> {
   const lignes = await query<{ n: number }>("SELECT COUNT(*) AS n FROM utilisateurs WHERE role = 'admin'");
   return Number(lignes[0]?.n) > 0;
