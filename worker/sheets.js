@@ -32,6 +32,16 @@ import {
   listerComptesService,
 } from "./db.js";
 import { dechiffrerSecret } from "./chiffrement.js";
+import { ACTIVATION_CONFIG } from "../server/activation-config.js";
+import {
+  ActivationErreur,
+  analyserLigneActivation,
+  codeValide,
+  construireActivation,
+  estDejaUtilisee,
+  masquerCode,
+  normaliserCode,
+} from "../server/activation-core.js";
 
 const PORTEE = "https://www.googleapis.com/auth/spreadsheets";
 const AUDIENCE = "https://oauth2.googleapis.com/token";
@@ -802,4 +812,206 @@ export async function ecrireLignes(
     lignes: ids.map((id, index) => ({ id, ligne: premiere + index })),
     synthese,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Codes d'activation (classeur central, distinct du classeur client)  */
+/* ------------------------------------------------------------------ */
+
+/** Fond rouge clair d'une ligne de code déjà utilisée. */
+const COULEUR_CODE_UTILISE = { red: 0.957, green: 0.8, blue: 0.8 };
+
+/**
+ * Le classeur d'activation est servi par le PREMIER compte de service, sans
+ * affectation par classeur (les autres comptes peuvent ne pas y avoir accès).
+ */
+async function obtenirClientActivation(env) {
+  const comptes = await listerComptesService(env);
+  const compte = comptes[0];
+  if (!compte) {
+    throw new Error(
+      "Aucun compte de service disponible pour lire le classeur des codes d'activation.",
+    );
+  }
+  return { client: { token: await jetonAcces(env, compte) }, email: compte.email };
+}
+
+/**
+ * Lit A:G du classeur d'activation. `UNFORMATTED_VALUE` renvoie les dates en
+ * numéros de série et les cases à cocher en booléens, quelle que soit la locale.
+ */
+async function lireLignesActivation(env, client) {
+  const reponse = await googleFetch(client, {
+    url: `${urlOnglet(ACTIVATION_CONFIG.spreadsheetId, ACTIVATION_CONFIG.sheetName)}!A1:G`,
+    params: { valueRenderOption: "UNFORMATTED_VALUE" },
+  });
+  return reponse.data?.values || [];
+}
+
+/** Retrouve la ligne (1 = en-tête) qui porte ce code, ou null. */
+function trouverLigneActivation(valeurs, code) {
+  const cible = normaliserCode(code);
+  for (let index = 0; index < valeurs.length; index += 1) {
+    const ligne = analyserLigneActivation(valeurs[index], index + 1);
+    if (ligne.code && ligne.code === cible) return ligne;
+  }
+  return null;
+}
+
+async function chercherLigneActivation(env, client, code) {
+  if (!codeValide(code)) {
+    throw new ActivationErreur("code_invalide", "Code d'activation invalide.", 400);
+  }
+  const ligne = trouverLigneActivation(await lireLignesActivation(env, client), code);
+  if (!ligne) {
+    throw new ActivationErreur("code_invalide", "Code d'activation invalide.", 404);
+  }
+  return ligne;
+}
+
+/** Ligne synthétique utilisée en mode test local (aucun accès Google). */
+function ligneActivationDeTest(code) {
+  return {
+    id: "TEST",
+    code,
+    maj: true,
+    utilisateurs_max: 999,
+    date_limite: "2099-12-31",
+    utilise_le: null,
+    installation: null,
+  };
+}
+
+/**
+ * Vérifie un code sans le consommer. Autorise le même code pour la même
+ * installation (rafraîchissement / renouvellement du cache local).
+ */
+export async function verifierActivation(env, { code, installation }) {
+  const codePropre = normaliserCode(code);
+  if (modeTestLocal(env)) {
+    await journaliser(
+      env,
+      "activation_verifiee_test_local",
+      ACTIVATION_CONFIG.spreadsheetId,
+      masquerCode(codePropre),
+    );
+    return construireActivation(ligneActivationDeTest(codePropre), installation);
+  }
+
+  const { client, email } = await obtenirClientActivation(env);
+  const ligne = await chercherLigneActivation(env, client, codePropre);
+  if (estDejaUtilisee(ligne) && ligne.installation !== installation) {
+    throw new ActivationErreur(
+      "code_deja_utilise",
+      "Ce code d'activation a déjà été utilisé sur un autre poste.",
+      409,
+    );
+  }
+
+  await journaliser(
+    env,
+    "activation_verifiee",
+    ACTIVATION_CONFIG.spreadsheetId,
+    `${ligne.id || "?"} · ${masquerCode(codePropre)} · ${email}`,
+  );
+  return construireActivation(ligne, installation);
+}
+
+/** Horodatage lisible et non ambigu pour la colonne « Utilisé le ». */
+function horodatageSheet(date = new Date()) {
+  return date.toISOString().slice(0, 19).replace("T", " ");
+}
+
+/**
+ * Marque un code comme utilisé : colonnes F/G et ligne entière en rouge.
+ * Idempotent : le même poste peut relancer la consommation sans erreur.
+ */
+export async function consommerActivation(env, { code, installation }) {
+  const codePropre = normaliserCode(code);
+  const maintenant = new Date();
+
+  if (modeTestLocal(env)) {
+    await journaliser(
+      env,
+      "activation_consommee_test_local",
+      ACTIVATION_CONFIG.spreadsheetId,
+      masquerCode(codePropre),
+    );
+    return construireActivation(
+      { ...ligneActivationDeTest(codePropre), utilise_le: horodatageSheet(maintenant), installation },
+      installation,
+      maintenant,
+    );
+  }
+
+  const { client } = await obtenirClientActivation(env);
+  const ligne = await chercherLigneActivation(env, client, codePropre);
+
+  if (estDejaUtilisee(ligne)) {
+    if (ligne.installation === installation) {
+      return construireActivation(
+        {
+          ...ligne,
+          utilise_le: ligne.utilise_le || horodatageSheet(maintenant),
+          installation,
+        },
+        installation,
+        maintenant,
+      );
+    }
+    throw new ActivationErreur(
+      "code_deja_utilise",
+      "Ce code d'activation a déjà été utilisé sur un autre poste.",
+      409,
+    );
+  }
+
+  const sheetId = await obtenirOnglet(
+    client,
+    ACTIVATION_CONFIG.spreadsheetId,
+    ACTIVATION_CONFIG.sheetName,
+  );
+  const dateUtilisation = horodatageSheet(maintenant);
+
+  await googleFetch(client, {
+    url: `${urlOnglet(ACTIVATION_CONFIG.spreadsheetId, ACTIVATION_CONFIG.sheetName)}!F${ligne.numero}:G${ligne.numero}`,
+    method: "PUT",
+    params: { valueInputOption: "USER_ENTERED" },
+    data: { values: [[dateUtilisation, installation]] },
+  });
+
+  await googleFetch(client, {
+    url: `${urlClasseur(ACTIVATION_CONFIG.spreadsheetId)}:batchUpdate`,
+    method: "POST",
+    data: {
+      requests: [
+        {
+          repeatCell: {
+            range: {
+              sheetId,
+              startRowIndex: ligne.numero - 1,
+              endRowIndex: ligne.numero,
+              startColumnIndex: 0,
+              endColumnIndex: ACTIVATION_CONFIG.colonnes.length,
+            },
+            cell: { userEnteredFormat: { backgroundColor: COULEUR_CODE_UTILISE } },
+            fields: "userEnteredFormat.backgroundColor",
+          },
+        },
+      ],
+    },
+  });
+
+  await journaliser(
+    env,
+    "activation_consommee",
+    ACTIVATION_CONFIG.spreadsheetId,
+    `${ligne.id || "?"} · ligne=${ligne.numero} · ${masquerCode(codePropre)}`,
+  );
+
+  return construireActivation(
+    { ...ligne, utilise_le: dateUtilisation, installation },
+    installation,
+    maintenant,
+  );
 }

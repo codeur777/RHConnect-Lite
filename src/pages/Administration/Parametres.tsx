@@ -4,6 +4,17 @@ import ConfirmDialog from "../../components/common/ConfirmDialog";
 import ParametresGate from "../../components/pointage/ParametresGate";
 import { useToast } from "../../context/toast";
 import { ChevronLeftIcon, DownloadIcon } from "../../icons";
+import {
+  activerNouveauCode,
+  consommerActivationInstallee,
+  lireActivationLocale,
+  masquerCodeActivation,
+  miseAJourAutorisee,
+  quotaEmployes,
+  rafraichirActivation,
+  type Activation,
+  type QuotaEmployes,
+} from "../../lib/activation";
 import { reinitialiserBiometrie, listerEtatsBiometries } from "../../lib/biometrie";
 import { mettreAJourSite } from "../../lib/config";
 import { query } from "../../lib/db";
@@ -15,6 +26,7 @@ import {
 } from "../../lib/empreinte";
 import { exporterPointagesXlsx } from "../../lib/export";
 import { etatSynchronisation, synchroniserMaintenant } from "../../lib/sync";
+import { appliquerMiseAJour, VERSION_AFFICHEE } from "../../lib/version";
 
 interface EmployeLigne {
   id: string;
@@ -62,6 +74,11 @@ export default function Parametres() {
   const [journal, setJournal] = useState<JournalLigne[]>([]);
   const [occupeSync, setOccupeSync] = useState(false);
   const [employeAReinitialiser, setEmployeAReinitialiser] = useState<EmployeLigne | null>(null);
+  const [activation, setActivation] = useState<Activation | null>(null);
+  const [quota, setQuota] = useState<QuotaEmployes | null>(null);
+  const [codeRenouvellement, setCodeRenouvellement] = useState("");
+  const [occupeActivation, setOccupeActivation] = useState(false);
+  const [occupeMaj, setOccupeMaj] = useState(false);
 
   function notifier(texte: string) {
     if (/impossible|erreur|refus|échec|invalide/i.test(texte)) toast.erreur(texte);
@@ -70,33 +87,38 @@ export default function Parametres() {
   }
 
   async function actualiser() {
-    const [configs, lignes, etatsBiometrie, synchronisation, journalLocal] = await Promise.all([
-      query<ConfigurationLigne>(
-        "SELECT spreadsheet_id, sheet_name, site, type_societe FROM configuration LIMIT 1",
-      ),
-      query<EmployeLigne>(
-        `SELECT u.id, u.nom, u.prenom, u.email, u.matricule, u.statut_biometrie,
-                CASE WHEN EXISTS (
-                  SELECT 1 FROM biometries bv
-                   WHERE bv.utilisateur_id = u.id AND bv.type = 'visage'
-                ) THEN 1 ELSE 0 END AS visage_enregistre,
-                CASE WHEN EXISTS (
-                  SELECT 1 FROM biometries be
-                   WHERE be.utilisateur_id = u.id AND be.type = 'empreinte'
-                ) THEN 1 ELSE 0 END AS empreinte_enregistre,
-                p.libelle AS poste_libelle
-           FROM utilisateurs u
-           LEFT JOIN postes p ON p.id = u.poste_id
-          WHERE u.role = 'employe'
-          ORDER BY u.nom, u.prenom`,
-      ),
-      listerEtatsBiometries(),
-      etatSynchronisation(),
-      query<JournalLigne>("SELECT id, action, cible, detail, date FROM journal ORDER BY date DESC LIMIT 20"),
-    ]);
+    const [configs, lignes, etatsBiometrie, synchronisation, journalLocal, activationLocale, quotaActuel] =
+      await Promise.all([
+        query<ConfigurationLigne>(
+          "SELECT spreadsheet_id, sheet_name, site, type_societe FROM configuration LIMIT 1",
+        ),
+        query<EmployeLigne>(
+          `SELECT u.id, u.nom, u.prenom, u.email, u.matricule, u.statut_biometrie,
+                  CASE WHEN EXISTS (
+                    SELECT 1 FROM biometries bv
+                     WHERE bv.utilisateur_id = u.id AND bv.type = 'visage'
+                  ) THEN 1 ELSE 0 END AS visage_enregistre,
+                  CASE WHEN EXISTS (
+                    SELECT 1 FROM biometries be
+                     WHERE be.utilisateur_id = u.id AND be.type = 'empreinte'
+                  ) THEN 1 ELSE 0 END AS empreinte_enregistre,
+                  p.libelle AS poste_libelle
+             FROM utilisateurs u
+             LEFT JOIN postes p ON p.id = u.poste_id
+            WHERE u.role = 'employe'
+            ORDER BY u.nom, u.prenom`,
+        ),
+        listerEtatsBiometries(),
+        etatSynchronisation(),
+        query<JournalLigne>("SELECT id, action, cible, detail, date FROM journal ORDER BY date DESC LIMIT 20"),
+        lireActivationLocale(),
+        quotaEmployes(),
+      ]);
     const conf = configs[0] ?? null;
     setConfiguration(conf);
     setSite(conf?.site ?? "");
+    setActivation(activationLocale);
+    setQuota(quotaActuel);
     setEmployes(
       lignes.map(employe => ({
         ...employe,
@@ -171,6 +193,66 @@ export default function Parametres() {
     }
   }
 
+  async function verifierActivation() {
+    setOccupeActivation(true);
+    try {
+      const resultat = await rafraichirActivation();
+      if (!resultat) {
+        setActivation(null);
+        toast.attention("Ce poste n'est pas encore activé : saisissez le code fourni avec la licence.");
+      } else {
+        setActivation(resultat);
+        notifier("Activation vérifiée et cache local mis à jour.");
+      }
+      setQuota(await quotaEmployes());
+    } catch (erreur) {
+      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } finally {
+      setOccupeActivation(false);
+    }
+  }
+
+  async function enregistrerCodeActivation() {
+    const code = codeRenouvellement.trim();
+    if (!code) {
+      toast.erreur("Saisissez un code d'activation.");
+      return;
+    }
+    setOccupeActivation(true);
+    try {
+      const nouvelle = await activerNouveauCode(code);
+      setActivation(nouvelle);
+      setCodeRenouvellement("");
+      let avertissement = "";
+      try {
+        await consommerActivationInstallee(nouvelle.code);
+      } catch {
+        avertissement = " Le marquage dans le classeur sera réessayé automatiquement.";
+      }
+      setQuota(await quotaEmployes());
+      const limite = nouvelle.utilisateurs_max ?? "illimité";
+      toast.succes(
+        `Activation enregistrée : ${limite} employé(s) maximum.${avertissement}`,
+      );
+    } catch (erreur) {
+      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } finally {
+      setOccupeActivation(false);
+    }
+  }
+
+  async function mettreAJourApplication() {
+    setOccupeMaj(true);
+    try {
+      const resultat = await appliquerMiseAJour();
+      if (resultat === "a_jour") toast.succes("L'application est déjà à jour.");
+    } catch (erreur) {
+      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } finally {
+      setOccupeMaj(false);
+    }
+  }
+
   async function exporterExcel() {
     try {
       const resultat = await exporterPointagesXlsx();
@@ -179,6 +261,8 @@ export default function Parametres() {
       toast.erreur(`Export impossible : ${String(erreur)}`);
     }
   }
+
+  const majPossible = miseAJourAutorisee(activation);
 
   return (
     <div className="space-y-6">
@@ -257,6 +341,119 @@ export default function Parametres() {
               poste flexible, une ligne est écrite par arrivée et son départ, avec « Non-marqué » en
               rouge tant que le départ n’a pas été enregistré.
             </p>
+          </section>
+
+          <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h2 className="font-semibold text-gray-900 dark:text-white">
+                  Activation et mises à jour
+                </h2>
+                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                  Code d'activation, quota d'employés et version installée de ce poste.
+                </p>
+              </div>
+              <span className="rounded-full border border-gray-200 px-3 py-1 text-xs font-medium text-gray-600 dark:border-gray-700 dark:text-gray-300">
+                {VERSION_AFFICHEE}
+              </span>
+            </div>
+
+            {!activation ? (
+              <div className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                <strong>Non activé.</strong> Ce poste continue de fonctionner sans limite tant
+                qu'aucun code n'est saisi. Saisissez le code fourni avec la licence pour activer le
+                quota et les mises à jour.
+              </div>
+            ) : (
+              <dl className="mt-3 grid gap-2 text-sm text-gray-600 dark:text-gray-300 sm:grid-cols-2">
+                <div>
+                  <dt className="font-medium">Code d'activation</dt>
+                  <dd className="font-mono">{masquerCodeActivation(activation.code)}</dd>
+                </div>
+                <div>
+                  <dt className="font-medium">Quota employés</dt>
+                  <dd>
+                    {quota?.utilises ?? 0} / {activation.utilisateurs_max ?? "illimité"}
+                    {quota?.atteint ? " · quota atteint" : ""}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-medium">Mises à jour</dt>
+                  <dd className={majPossible ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}>
+                    {majPossible ? "Autorisées" : "Non autorisées"}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="font-medium">Date limite de mise à jour</dt>
+                  <dd>{activation.date_limite ?? "non définie"}</dd>
+                </div>
+                <div className="sm:col-span-2">
+                  <dt className="font-medium">Dernière vérification</dt>
+                  <dd>{new Date(activation.verifie_le).toLocaleString("fr-FR")}</dd>
+                </div>
+              </dl>
+            )}
+
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={verifierActivation}
+                disabled={occupeActivation}
+                className="rounded-lg border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200 disabled:opacity-50"
+              >
+                {occupeActivation ? "Vérification…" : "Vérifier l'activation"}
+              </button>
+              <button
+                type="button"
+                onClick={mettreAJourApplication}
+                disabled={!majPossible || occupeMaj}
+                title={
+                  majPossible
+                    ? "Installer la version disponible"
+                    : "Les mises à jour ne sont pas autorisées pour ce code ou la date limite est dépassée."
+                }
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {occupeMaj ? "Mise à jour…" : "Mettre à jour"}
+              </button>
+            </div>
+            {activation && !majPossible && (
+              <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                Les mises à jour restent bloquées : elles doivent être autorisées dans le classeur
+                d'activation et la date limite ne doit pas être dépassée. L'application continue de
+                fonctionner sur la version installée.
+              </p>
+            )}
+
+            <div className="mt-5 border-t border-gray-200 pt-4 dark:border-gray-700">
+              <label className="block text-sm">
+                <span className="font-medium text-gray-700 dark:text-gray-200">
+                  {activation ? "Remplacer le code d'activation" : "Saisir un code d'activation"}
+                </span>
+                <div className="mt-1 flex flex-wrap gap-3">
+                  <input
+                    value={codeRenouvellement}
+                    onChange={evenement => setCodeRenouvellement(evenement.target.value)}
+                    placeholder="XXXX-XXXX-XXXX"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 font-mono uppercase dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                  />
+                  <button
+                    type="button"
+                    onClick={enregistrerCodeActivation}
+                    disabled={occupeActivation || !codeRenouvellement.trim()}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                  >
+                    Enregistrer le code
+                  </button>
+                </div>
+                <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                  Un code n'est utilisable qu'une seule fois. Le renouvellement remplace le quota et
+                  l'autorisation de mise à jour sans effacer les données du poste.
+                </span>
+              </label>
+            </div>
           </section>
 
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">

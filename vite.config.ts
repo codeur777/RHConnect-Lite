@@ -1,10 +1,18 @@
-import { readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { defineConfig, type Plugin, type PreviewServer, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
 
 // https://vite.dev/config/
+const PAQUET = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { version: string };
+const VERSION_APP = PAQUET.version;
+const MAINTENANT = new Date();
+const DATE_BUILD = `${String(MAINTENANT.getDate()).padStart(2, "0")}/${String(
+  MAINTENANT.getMonth() + 1,
+).padStart(2, "0")}/${MAINTENANT.getFullYear()}`;
 const EN_TETES_OPFS = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
@@ -32,6 +40,28 @@ function sansRevalidation(): Plugin {
     name: "rhcl-worker-sans-revalidation",
     configureServer: appliquer,
     configurePreviewServer: appliquer,
+  };
+}
+
+/**
+ * Écrit `dist/version.json` après le build. Le bouton « Mettre à jour » compare
+ * cette version à celle de l'application installée ; le service worker le sert
+ * toujours depuis le réseau (jamais depuis son cache).
+ */
+function fichierVersion(): Plugin {
+  let dossier = "";
+  return {
+    name: "rhcl-version",
+    apply: "build",
+    configResolved(configuration) {
+      dossier = resolve(configuration.root, configuration.build.outDir);
+    },
+    closeBundle() {
+      writeFileSync(
+        join(dossier, "version.json"),
+        `${JSON.stringify({ version: VERSION_APP, buildDate: DATE_BUILD }, null, 2)}\n`,
+      );
+    },
   };
 }
 
@@ -76,6 +106,10 @@ function manifestePrecache(): Plugin {
 }
 
 export default defineConfig({
+  define: {
+    __VERSION_APP__: JSON.stringify(VERSION_APP),
+    __DATE_BUILD__: JSON.stringify(DATE_BUILD),
+  },
   // En-têtes requis par SQLite WASM + OPFS SAHPool (SharedArrayBuffer).
   server: {
     headers: EN_TETES_OPFS,
@@ -97,6 +131,7 @@ export default defineConfig({
   },
   plugins: [
     sansRevalidation(),
+    fichierVersion(),
     manifestePrecache(),
     react(),
     svgr({

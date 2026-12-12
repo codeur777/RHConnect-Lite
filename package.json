@@ -1,7 +1,7 @@
 {
   "name": "rhconnect-lite",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,8 @@
     "cloudflare:deploy": "npm run build && wrangler deploy",
     "cloudflare:d1:migrate": "wrangler d1 migrations apply rhconnect-lite --remote",
     "cloudflare:importer-comptes": "node scripts/cloudflare/importer-comptes-service.mjs",
-    "cloudflare:exporter-registre": "node scripts/cloudflare/exporter-registre.mjs"
+    "cloudflare:exporter-registre": "node scripts/cloudflare/exporter-registre.mjs",
+    "activation:init-sheet": "node scripts/init-activation-sheet.mjs"
   },
   "dependencies": {
     "@fullcalendar/core": "^6.1.15",

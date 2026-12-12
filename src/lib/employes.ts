@@ -1,5 +1,6 @@
 /** Gestion locale des postes, des employés et de leurs badges QR. */
 
+import { exigerQuotaDisponible } from "./activation";
 import { listerEtatsBiometries } from "./biometrie";
 import { empreinteSha256, genererMatricule, octetsAleatoiresBase64url } from "./crypto";
 import { journaliser, query, run, transaction } from "./db";
@@ -347,6 +348,9 @@ export async function creerEmploye(donnees: NouvelEmploye): Promise<ResultatCrea
     );
     if (!postes[0]?.n) throw new Error("Le poste sélectionné est introuvable ou désactivé.");
   }
+
+  /* Le quota compte tous les employés (actifs et inactifs), hors Admin. */
+  await exigerQuotaDisponible();
 
   const jeton = octetsAleatoiresBase64url(32);
   const jetonHash = await empreinteSha256(jeton);

@@ -110,17 +110,24 @@ export async function compteAdminExiste(): Promise<boolean> {
   return Number(lignes[0]?.n) > 0;
 }
 
+export interface ActivationInstallee {
+  /** Payload d'activation déjà chiffré en AES-GCM (jamais de code en clair). */
+  payloadChiffre: string;
+  iv: string;
+}
+
 /**
  * Construit l'unique transaction qui rend l'installation définitive.
- * Toutes les écritures (configuration, Admin, meta, journal) sont soit toutes
- * appliquées, soit aucune. Aucun code client n'intervient.
+ * Toutes les écritures (configuration, Admin, activation, meta, journal) sont
+ * soit toutes appliquées, soit aucune. Aucun code client n'intervient.
  */
 export function etapesInstallation(options: {
   classeur: InformationsClasseur;
   admin: { id: string; nom: string; prenom: string; email: string; sel: string; hash: string };
   maintenant: string;
+  activation?: ActivationInstallee;
 }): EtapeTransaction[] {
-  const { classeur, admin, maintenant } = options;
+  const { classeur, admin, maintenant, activation } = options;
   const matricule = genererMatricule();
   const site = classeur.site.trim();
   const typeSociete = classeur.typeSociete;
@@ -181,16 +188,32 @@ export function etapesInstallation(options: {
   etapes.push(
     etapeMeta("etat_installation", "installe"),
     ...etapesEtatInitial(maintenant),
-    {
-      sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'installation_complete', ?, ?, ?)",
-      bind: [
-        `${maintenant}-${admin.id}`,
-        classeur.spreadsheetId,
-        `classeur=${classeur.spreadsheetId} · onglet=${classeur.sheetName} · site=${site || "non_renseigne"} · societe=${typeSociete}`,
-        maintenant,
-      ],
-    },
   );
+
+  /* Activation obligatoire à l'installation : le payload chiffré et le
+     drapeau de consommation sont écrits dans la même transaction. */
+  if (activation) {
+    etapes.push({
+      sql: `INSERT INTO activation (id, payload_chiffre, iv, maj_le)
+            VALUES (1, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+              payload_chiffre = excluded.payload_chiffre,
+              iv = excluded.iv,
+              maj_le = excluded.maj_le`,
+      bind: [activation.payloadChiffre, activation.iv, maintenant],
+    });
+    etapes.push(etapeMeta("activation_consommation_en_attente", "1"));
+  }
+
+  etapes.push({
+    sql: "INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'installation_complete', ?, ?, ?)",
+    bind: [
+      `${maintenant}-${admin.id}`,
+      classeur.spreadsheetId,
+      `classeur=${classeur.spreadsheetId} · onglet=${classeur.sheetName} · site=${site || "non_renseigne"} · societe=${typeSociete}`,
+      maintenant,
+    ],
+  });
 
   return etapes;
 }

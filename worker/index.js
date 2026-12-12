@@ -29,11 +29,14 @@ import {
 import {
   compteServiceParDefaut,
   compteServicePour,
+  consommerActivation,
   ecrireLignes,
   modeTestLocal,
   testerClasseur,
   traiterValidation,
+  verifierActivation,
 } from "./sheets.js";
+import { ActivationErreur } from "../server/activation-core.js";
 
 const EN_TETE_JETON = "x-rhconnect-installation";
 const LIMITE = 20;
@@ -562,6 +565,47 @@ async function routeExport(request, env) {
   });
 }
 
+/* ------------------------------------------------------------------ */
+/* Codes d'activation                                                  */
+/* ------------------------------------------------------------------ */
+
+function repondreErreurActivation(erreur) {
+  if (erreur instanceof ActivationErreur) {
+    return json({ erreur: erreur.code, detail: erreur.message }, erreur.status);
+  }
+  console.error("[activation]", erreur);
+  return json(
+    {
+      erreur: "activation_indisponible",
+      detail: "Vérification du code d'activation momentanément impossible. Réessayez.",
+    },
+    502,
+  );
+}
+
+/** Vérifie ou consomme un code d'activation pour l'installation appelante. */
+async function routeActivation(request, env, action) {
+  if (await limiteDepassee(request, env)) {
+    return json({ erreur: "trop_de_tentatives", retry_after: 60 }, 429);
+  }
+  const jeton = String(request.headers.get(EN_TETE_JETON) || "").trim();
+  if (!jetonValide(jeton)) return json({ erreur: "jeton_installation_invalide" }, 400);
+
+  /* Identifiant court et stable du poste, dérivé du jeton d'installation. */
+  const installation = (await hashJeton(jeton)).slice(0, 16);
+  const code = (await lireCorps(request))?.code;
+
+  try {
+    const activation =
+      action === "consommer"
+        ? await consommerActivation(env, { code, installation })
+        : await verifierActivation(env, { code, installation });
+    return json({ ok: true, activation });
+  } catch (erreur) {
+    return repondreErreurActivation(erreur);
+  }
+}
+
 async function routerApi(request, env, url) {
   if (request.method === "GET" && url.pathname === "/api/sante") return routeSante();
   if (request.method === "GET" && url.pathname === "/api/config/public") {
@@ -581,6 +625,12 @@ async function routerApi(request, env, url) {
   }
   if (request.method === "GET" && url.pathname === "/api/client/export") {
     return routeExport(request, env);
+  }
+  if (request.method === "POST" && url.pathname === "/api/activation/verifier") {
+    return routeActivation(request, env, "verifier");
+  }
+  if (request.method === "POST" && url.pathname === "/api/activation/consommer") {
+    return routeActivation(request, env, "consommer");
   }
   return json({ erreur: "route_inconnue" }, 404);
 }

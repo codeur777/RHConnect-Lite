@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useSidebar } from "../context/SidebarContext";
+import { VERSION_AFFICHEE } from "../lib/version";
 import { ThemeToggleButton } from "../components/common/ThemeToggleButton";
 import NotificationDropdown from "../components/header/NotificationDropdown";
 import UserDropdown from "../components/header/UserDropdown";
@@ -91,6 +92,12 @@ const AppHeader: React.FC = () => {
           } items-center justify-between w-full gap-4 px-5 py-4 lg:flex shadow-theme-md lg:justify-end lg:px-0 lg:shadow-none`}
         >
           <div className="flex items-center gap-2 2xsm:gap-3">
+            <span
+              className="hidden rounded-full border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-500 dark:border-gray-700 dark:text-gray-400 md:inline-flex"
+              title="Version installée de RHConnect Lite"
+            >
+              {VERSION_AFFICHEE}
+            </span>
             <ThemeToggleButton />
             <NotificationDropdown />
           </div>

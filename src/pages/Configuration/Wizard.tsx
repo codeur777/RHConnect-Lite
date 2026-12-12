@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { AlertIcon, CheckLineIcon } from "../../icons";
 import { useToast } from "../../context/toast";
+import {
+  chiffrerActivation,
+  consommerActivationInstallee,
+  miseAJourAutorisee,
+  verifierCodeActivation,
+  type Activation,
+} from "../../lib/activation";
 import { hacherMotDePasse, validerMotDePasse } from "../../lib/auth";
 import {
   estInstalle,
@@ -95,6 +102,8 @@ export default function Wizard() {
   const [typeSociete, setTypeSociete] = useState<TypeSociete>("entreprise");
   const [configPublic, setConfigPublic] = useState<CompteServicePublic | null>(null);
   const [classeur, setClasseur] = useState<InformationsClasseur | null>(null);
+  const [codeActivation, setCodeActivation] = useState("");
+  const [activation, setActivation] = useState<Activation | null>(null);
   const [admin, setAdmin] = useState({
     nom: "Administrateur",
     prenom: "Principal",
@@ -147,6 +156,10 @@ export default function Wizard() {
         toast.erreur("Indiquez le nom du site (au moins 2 caractères).");
         return;
       }
+      if (!codeActivation.trim()) {
+        toast.erreur("Saisissez le code d'activation fourni avec RHConnect Lite.");
+        return;
+      }
       const donnees: InformationsClasseur = {
         spreadsheetId,
         sheetUrl: lienSheet.trim(),
@@ -162,8 +175,20 @@ export default function Wizard() {
         toast.erreur(resultat.message);
         return;
       }
+
+      /* Le classeur client est accessible : on valide ensuite le code, sans
+         le consommer. Un code invalide bloque l'installation. */
+      let verifiee: Activation;
+      try {
+        verifiee = await verifierCodeActivation(codeActivation);
+      } catch (erreur) {
+        toast.erreur(erreur instanceof Error ? erreur.message : "Code d'activation invalide.");
+        return;
+      }
+
       setClasseur(donnees);
-      toast.succes(resultat.message);
+      setActivation(verifiee);
+      toast.succes(`${resultat.message} Code d'activation validé.`);
       setEtape(2);
     } finally {
       setOccupe(false);
@@ -172,6 +197,11 @@ export default function Wizard() {
 
   const terminer = async () => {
     if (!classeur) return;
+    if (!activation) {
+      toast.erreur("Code d'activation manquant : revenez à l'étape 1 pour le valider.");
+      setEtape(1);
+      return;
+    }
     setOccupe(true);
 
     try {
@@ -195,6 +225,7 @@ export default function Wizard() {
 
       const motsCles = await hacherMotDePasse(admin.password);
       const maintenant = new Date().toISOString();
+      const chiffree = await chiffrerActivation(activation);
 
       await transaction(
         etapesInstallation({
@@ -208,6 +239,7 @@ export default function Wizard() {
             hash: motsCles.hash,
           },
           maintenant,
+          activation: { payloadChiffre: chiffree.payloadChiffre, iv: chiffree.iv },
         }),
       );
 
@@ -216,9 +248,21 @@ export default function Wizard() {
         throw new Error("Le compte Admin n'a pas été créé correctement.");
       }
 
+      /* Le code n'est consommé qu'après une installation locale réussie. Si le
+         réseau échoue, un drapeau permet de réessayer plus tard sans bloquer. */
+      let avertissement = "";
+      try {
+        await consommerActivationInstallee(activation.code);
+      } catch {
+        avertissement =
+          " Le code n'a pas encore pu être marqué comme utilisé : il sera réessayé automatiquement.";
+      }
+
       setEtape(3);
       setDejaInstalle(true);
-      toast.succes("Installation terminée : Google Sheet et compte Admin enregistrés.");
+      toast.succes(
+        `Installation terminée : Google Sheet, activation et compte Admin enregistrés.${avertissement}`,
+      );
     } catch (erreur) {
       toast.erreur(
         `Installation annulée, rien n'a été enregistré. Détail : ${
@@ -355,6 +399,13 @@ export default function Wizard() {
               Saisissez le nom de l’onglet en bas du classeur (par exemple <code>Sheet1</code>), pas
               le nom du fichier. Le fichier est déjà identifié par le lien ou l’identifiant ci-dessus.
             </p>
+            <Champ
+              label="Code d'activation"
+              value={codeActivation}
+              onChange={setCodeActivation}
+              placeholder="XXXX-XXXX-XXXX"
+              hint="Code à 12 caractères fourni avec votre licence. Il est vérifié avec le classeur, dans un seul clic."
+            />
             {configPublic && (
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 Colonnes attendues (A:I) : {configPublic.colonnes.join(" | ")}
@@ -364,7 +415,13 @@ export default function Wizard() {
               <button
                 type="button"
                 onClick={validerClasseur}
-                disabled={occupe || !site.trim() || !lienSheet.trim() || !sheetName.trim()}
+                disabled={
+                  occupe ||
+                  !site.trim() ||
+                  !lienSheet.trim() ||
+                  !sheetName.trim() ||
+                  !codeActivation.trim()
+                }
                 className="rounded-lg bg-brand-600 px-6 py-3 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
               >
                 {occupe ? "Test en cours…" : "Tester et continuer"}
@@ -415,6 +472,14 @@ export default function Wizard() {
               <strong>{classeur?.typeSociete === "universite" ? "Université" : "Entreprise"}</strong> ·
               classeur <strong>{classeur?.spreadsheetId}</strong> · onglet{" "}
               <strong>{classeur?.sheetName}</strong>.
+              {activation && (
+                <span className="mt-1 block">
+                  Activation : jusqu'à <strong>{activation.utilisateurs_max ?? "illimité"}</strong>{" "}
+                  employé(s) · mises à jour{" "}
+                  <strong>{miseAJourAutorisee(activation) ? "autorisées" : "non autorisées"}</strong>
+                  {activation.date_limite ? ` · date limite ${activation.date_limite}` : ""}.
+                </span>
+              )}
               {classeur?.typeSociete === "universite" && (
                 <span className="mt-1 block">
                   Le poste « Enseignant » (arrivée/départ, sans horaire fixe) sera créé automatiquement.

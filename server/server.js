@@ -30,12 +30,15 @@ import {
   COLONNES_SYNTHESE,
   compteServiceParDefaut,
   compteServicePour,
+  consommerActivation,
   ecrireLignes,
   modeTestLocal,
   sansFormule,
   testerClasseur,
   traiterValidation,
+  verifierActivation,
 } from "./sheets.js";
+import { ActivationErreur } from "./activation-core.js";
 
 const PORT = Number(process.env.PORT || 8787);
 const EN_TETE_JETON = "x-rhconnect-installation";
@@ -521,6 +524,62 @@ app.get("/api/client/export", antiForceBrute, (requete, reponse) => {
     lignes,
     genere_le: new Date().toISOString(),
   });
+});
+
+/* ------------------------------------------------------------------ */
+/* Codes d'activation                                                  */
+/* ------------------------------------------------------------------ */
+
+/** Identifiant court et stable du poste, dérivé du jeton d'installation. */
+function identifiantInstallation(requete, reponse) {
+  const jeton = String(requete.get(EN_TETE_JETON) || "").trim();
+  if (!jetonValide(jeton)) {
+    reponse.status(400).json({ erreur: "jeton_installation_invalide" });
+    return null;
+  }
+  return hashJeton(jeton).slice(0, 16);
+}
+
+function repondreErreurActivation(reponse, erreur) {
+  if (erreur instanceof ActivationErreur) {
+    reponse.status(erreur.status).json({ erreur: erreur.code, detail: erreur.message });
+    return;
+  }
+  journaliser("activation_echec", "", String(erreur.message || erreur));
+  reponse.status(502).json({
+    erreur: "activation_indisponible",
+    detail: "Vérification du code d'activation momentanément impossible. Réessayez.",
+  });
+}
+
+/** Vérifie un code d'activation sans le consommer (étape 1 du wizard). */
+app.post("/api/activation/verifier", antiForceBrute, async (requete, reponse) => {
+  const installation = identifiantInstallation(requete, reponse);
+  if (!installation) return;
+  try {
+    const activation = await verifierActivation({
+      code: requete.body?.code,
+      installation,
+    });
+    reponse.json({ ok: true, activation });
+  } catch (erreur) {
+    repondreErreurActivation(reponse, erreur);
+  }
+});
+
+/** Consomme un code APRÈS une installation locale réussie. */
+app.post("/api/activation/consommer", antiForceBrute, async (requete, reponse) => {
+  const installation = identifiantInstallation(requete, reponse);
+  if (!installation) return;
+  try {
+    const activation = await consommerActivation({
+      code: requete.body?.code,
+      installation,
+    });
+    reponse.json({ ok: true, activation });
+  } catch (erreur) {
+    repondreErreurActivation(reponse, erreur);
+  }
 });
 
 app.use((erreur, _requete, reponse, _suivant) => {

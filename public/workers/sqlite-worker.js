@@ -10,7 +10,7 @@
 import sqlite3InitModule from "/vendor/sqlite/sqlite3.mjs";
 
 const NOM_BASE = "/presence-local.db";
-const SCHEMA_VERSION = "9";
+const SCHEMA_VERSION = "10";
 
 let sqlite3 = null;
 let poolUtil = null;
@@ -152,6 +152,16 @@ const SCHEMA = `
   /* Ids supprimés volontairement : ils ne doivent pas réapparaître au rechargement. */
   CREATE TABLE IF NOT EXISTS notifications_exclues (
     id TEXT PRIMARY KEY
+  );
+
+  /* Activation du poste : une seule ligne, chiffrée (AES-GCM). La clé reste
+     dans IndexedDB et n'est jamais exportée ; ce cache évite de relire le
+     classeur des codes à chaque démarrage. */
+  CREATE TABLE IF NOT EXISTS activation (
+    id             INTEGER PRIMARY KEY CHECK (id = 1),
+    payload_chiffre TEXT NOT NULL,
+    iv             TEXT NOT NULL,
+    maj_le         TEXT NOT NULL
   );
 `;
 
@@ -400,6 +410,7 @@ async function traiter(message) {
         DELETE FROM utilisateurs;
         DELETE FROM postes;
         DELETE FROM configuration;
+        DELETE FROM activation;
         DELETE FROM meta WHERE cle <> 'schema_version';
       `);
       return { ok: true };

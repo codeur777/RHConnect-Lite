@@ -6,6 +6,7 @@ import EnrolementBiometrieDialog from "../../components/common/EnrolementBiometr
 import { FingerprintIcon, ListIcon, PlusIcon } from "../../icons";
 import { useSession } from "../../context/SessionContext";
 import { useToast } from "../../context/toast";
+import { quotaEmployes, type QuotaEmployes } from "../../lib/activation";
 import {
   creerEmploye,
   listerEmployes,
@@ -27,16 +28,22 @@ export default function Employes() {
   const [postes, setPostes] = useState<Poste[]>([]);
   const [employes, setEmployes] = useState<Employe[]>([]);
   const [nombreEmployes, setNombreEmployes] = useState(0);
+  const [quota, setQuota] = useState<QuotaEmployes | null>(null);
   const [form, setForm] = useState({ ...FORM_VIDE });
   const [creation, setCreation] = useState<Creation | null>(null);
   const [employeAEnroler, setEmployeAEnroler] = useState<Employe | null>(null);
   const [occupe, setOccupe] = useState(false);
 
   const recharger = useCallback(async () => {
-    const [listePostes, listeEmployes] = await Promise.all([listerPostes(), listerEmployes()]);
+    const [listePostes, listeEmployes, quotaActuel] = await Promise.all([
+      listerPostes(),
+      listerEmployes(),
+      quotaEmployes(),
+    ]);
     setPostes(listePostes);
     setEmployes(listeEmployes);
     setNombreEmployes(listeEmployes.length);
+    setQuota(quotaActuel);
     return listeEmployes;
   }, []);
 
@@ -84,7 +91,11 @@ export default function Employes() {
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Ajouter un employé</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Connecté en tant qu'Admin : {utilisateur?.prenom} {utilisateur?.nom}. Ce poste compte{" "}
-            {nombreEmployes} employé(s).
+            {nombreEmployes} employé(s)
+            {quota?.maximum !== null && quota?.maximum !== undefined
+              ? ` sur ${quota.maximum} autorisé(s)`
+              : ""}
+            .
           </p>
         </div>
         <Link
@@ -128,6 +139,15 @@ export default function Employes() {
 
       <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
         <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Créer un employé</h2>
+        {quota?.atteint && (
+          <p className="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+            Quota atteint ({quota.utilises}/{quota.maximum}). Renouvelez le code d'activation dans{" "}
+            <Link to="/parametres" className="font-semibold underline">
+              Paramètres
+            </Link>{" "}
+            pour créer de nouveaux employés.
+          </p>
+        )}
         <form onSubmit={creer} className="mt-4 grid gap-4 sm:grid-cols-2">
           <input
             aria-label="Nom de l'employé"
@@ -174,7 +194,7 @@ export default function Employes() {
           />
           <button
             type="submit"
-            disabled={occupe}
+            disabled={occupe || Boolean(quota?.atteint)}
             className="inline-flex items-center justify-center gap-2 rounded-lg bg-brand-600 px-6 py-3 text-sm font-medium text-white hover:bg-brand-700 disabled:opacity-50"
           >
             <PlusIcon className="size-4" aria-hidden="true" />
