@@ -9,7 +9,7 @@
 export const VERSION_APP = __VERSION_APP__;
 export const DATE_BUILD = __DATE_BUILD__;
 
-/** Affichage compact : « v1.1.0 · 12/12/2026 ». */
+/** Affichage compact : « v1.2.0 · 12/12/2026 ». */
 export const VERSION_AFFICHEE = `v${VERSION_APP} · ${DATE_BUILD}`;
 
 export interface VersionDistante {

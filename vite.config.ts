@@ -13,6 +13,8 @@ const MAINTENANT = new Date();
 const DATE_BUILD = `${String(MAINTENANT.getDate()).padStart(2, "0")}/${String(
   MAINTENANT.getMonth() + 1,
 ).padStart(2, "0")}/${MAINTENANT.getFullYear()}`;
+/** Identifiant unique de build : version + horodatage à la seconde. */
+const ID_BUILD = `${VERSION_APP}-${MAINTENANT.toISOString().replace(/[-:]/g, "").slice(0, 15).replace("T", "")}`;
 const EN_TETES_OPFS = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "Cross-Origin-Embedder-Policy": "require-corp",
@@ -44,9 +46,11 @@ function sansRevalidation(): Plugin {
 }
 
 /**
- * Écrit `dist/version.json` après le build. Le bouton « Mettre à jour » compare
- * cette version à celle de l'application installée ; le service worker le sert
- * toujours depuis le réseau (jamais depuis son cache).
+ * Prépare `dist/version.json` et personnalise `dist/sw.js` après le build :
+ * - `version.json` sert au bouton « Mettre à jour » (le service worker le sert
+ *   toujours depuis le réseau, jamais depuis son cache) ;
+ * - le nom du cache du service worker reçoit l'identifiant unique de build :
+ *   chaque livraison dispose ainsi de son propre cache, sans incrément manuel.
  */
 function fichierVersion(): Plugin {
   let dossier = "";
@@ -61,6 +65,14 @@ function fichierVersion(): Plugin {
         join(dossier, "version.json"),
         `${JSON.stringify({ version: VERSION_APP, buildDate: DATE_BUILD }, null, 2)}\n`,
       );
+
+      const cheminServiceWorker = join(dossier, "sw.js");
+      const source = readFileSync(cheminServiceWorker, "utf8");
+      const personnalise = source.replaceAll("__RHCL_CACHE__", ID_BUILD);
+      if (personnalise.includes("__RHCL_CACHE__")) {
+        throw new Error("Le marqueur __RHCL_CACHE__ du service worker n'a pas été remplacé.");
+      }
+      writeFileSync(cheminServiceWorker, personnalise);
     },
   };
 }

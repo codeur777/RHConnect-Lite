@@ -14,17 +14,17 @@
  *
  * IMPORTANT — mise à jour manuelle uniquement : une nouvelle version s'installe
  * et attend. Elle ne prend la main que lorsque l'application envoie
- * `SKIP_WAITING` (bouton « Mettre à jour » de Paramètres). Exception unique :
- * le déploiement qui introduit ce mécanisme passe par `TRANSITION_AUTO`, puis
- * cette constante doit être remise à `false` à la livraison suivante.
+ * `SKIP_WAITING` (bouton « Mettre à jour » de Paramètres). La transition
+ * automatique a servi une seule fois (v1.1.0) pour sortir de l'ancien service
+ * worker ; elle reste désormais désactivée.
  */
 
-/* Toute modification de ce fichier ou du worker SQLite impose d'incrémenter
-   cette version : l'activation supprime alors les anciens caches. */
-const CACHE = "rhconnect-lite-v20";
-/* Transition one-shot depuis l'ancien service worker (auto-actualisation).
-   À passer à false dès que cette version est déployée. */
-const TRANSITION_AUTO = true;
+/* Le nom du cache est injecté au build (version + horodatage, voir
+   `vite.config.ts`) : chaque livraison crée un cache distinct, sans risque
+   d'oubli. L'activation supprime alors les anciens caches. */
+const CACHE = "rhconnect-lite-v__RHCL_CACHE__";
+/* Transition one-shot terminée avec la v1.1.0. Ne jamais réactiver ici. */
+const TRANSITION_AUTO = false;
 const MANIFESTE = "/precache-manifest.json";
 const SHELL = [
   "/",
