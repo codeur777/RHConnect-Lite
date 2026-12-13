@@ -2,6 +2,9 @@
  * Service worker RHConnect Lite.
  * - Navigation : shell mis en cache d'abord (gel strict de la version), réseau
  *   seulement si le cache est vide (première visite) ou en secours.
+ *   Le shell est servi depuis la clé « / » : Cloudflare redirige
+ *   `/index.html` vers `/` (307) et une réponse issue d'une redirection ne peut
+ *   pas servir une navigation (Chrome affiche ERR_FAILED).
  * - Installation : shell + manifeste de build complet (bundles hachés, WASM,
  *   modèles face-api) pour qu'un premier démarrage hors connexion fonctionne.
  * - Worker SQLite et WASM : réseau d'abord, cache en secours hors connexion.
@@ -23,8 +26,11 @@
    `vite.config.ts`) : chaque livraison crée un cache distinct, sans risque
    d'oubli. L'activation supprime alors les anciens caches. */
 const CACHE = "rhconnect-lite-v__RHCL_CACHE__";
-/* Transition one-shot terminée avec la v1.1.0. Ne jamais réactiver ici. */
-const TRANSITION_AUTO = false;
+/* Exception unique pour la v1.2.1 : les postes déjà installés peuvent être
+   bloqués par l'ancien cache (ERR_FAILED à la navigation). L'activation
+   automatique leur permet de récupérer sans action manuelle. À repasser à
+   `false` dès la livraison suivante (v1.2.2). */
+const TRANSITION_AUTO = true;
 const MANIFESTE = "/precache-manifest.json";
 const SHELL = [
   "/",
@@ -70,6 +76,21 @@ async function precacher() {
   }
 
   await Promise.all([...urls].map(url => cache.add(url).catch(() => undefined)));
+
+  /* Cloudflare répond 307 sur `/index.html` → `/`. `cache.add` suit la
+     redirection et stocke une réponse marquée `redirected` : Chrome refuse
+     alors de l'utiliser pour une navigation (ERR_FAILED). On réécrit l'entrée
+     `/index.html` avec la réponse propre de `/`, qui n'est pas une redirection. */
+  try {
+    const racine =
+      (await cache.match("/", { ignoreVary: true })) ||
+      (await fetch("/", { cache: "no-store" }));
+    if (racine && racine.ok && !racine.redirected) {
+      await cache.put("/index.html", racine.clone());
+    }
+  } catch {
+    /* Hors connexion : on conserve ce qui a pu être mis en cache. */
+  }
 }
 
 self.addEventListener("install", evenement => {
@@ -100,6 +121,20 @@ self.addEventListener("activate", evenement => {
   );
 });
 
+/**
+ * Shell HTML à servir pour une navigation. On privilégie la clé « / » : sa
+ * réponse n'est jamais le résultat d'une redirection, contrairement à
+ * `/index.html` (307 de Cloudflare). Une réponse `redirected` est écartée car
+ * elle provoquerait `ERR_FAILED` sur une navigation.
+ */
+async function reponseShell() {
+  const racine = await caches.match("/", { ignoreVary: true });
+  if (racine && !racine.redirected) return racine;
+  const index = await caches.match("/index.html", { ignoreVary: true });
+  if (index && !index.redirected) return index;
+  return undefined;
+}
+
 self.addEventListener("fetch", evenement => {
   const requete = evenement.request;
   if (requete.method !== "GET") return;
@@ -124,14 +159,18 @@ self.addEventListener("fetch", evenement => {
        nouvelle version n'est visible qu'après activation du nouveau service
        worker (bouton « Mettre à jour »). */
     evenement.respondWith(
-      caches.match("/index.html", { ignoreVary: true }).then(cachee => {
+      reponseShell().then(cachee => {
         if (cachee) return cachee;
         return fetch(requete)
           .then(reponse => {
             /* Un portail captif ou une passerelle peut répondre 5xx. */
             if (!reponse.ok) return reponse;
-            const copie = reponse.clone();
-            caches.open(CACHE).then(cache => cache.put("/index.html", copie));
+            const pourRacine = reponse.clone();
+            const pourIndex = reponse.clone();
+            caches.open(CACHE).then(cache => {
+              cache.put("/", pourRacine);
+              cache.put("/index.html", pourIndex);
+            });
             return reponse;
           })
           .catch(() => Response.error());
