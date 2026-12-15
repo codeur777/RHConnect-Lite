@@ -26,10 +26,10 @@
    `vite.config.ts`) : chaque livraison crée un cache distinct, sans risque
    d'oubli. L'activation supprime alors les anciens caches. */
 const CACHE = "rhconnect-lite-v__RHCL_CACHE__";
-/* Exception unique pour la v1.2.1 : les postes déjà installés peuvent être
-   bloqués par l'ancien cache (ERR_FAILED à la navigation). L'activation
-   automatique leur permet de récupérer sans action manuelle. À repasser à
-   `false` dès la livraison suivante (v1.2.2). */
+/* Exception de secours pour les postes déjà installés bloqués par l'ancien
+   cache 1.2.0 (ERR_FAILED à la navigation). L'activation automatique leur
+   permet de récupérer sans action manuelle. À repasser à `false` dans une
+   livraison ultérieure, une fois les clients 1.2.0 réparés. */
 const TRANSITION_AUTO = true;
 const MANIFESTE = "/precache-manifest.json";
 const SHELL = [

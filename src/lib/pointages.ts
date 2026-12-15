@@ -3,6 +3,7 @@
 import { dechiffrerModele } from "./cleBiometrie";
 import { query, transaction, type EtapeTransaction } from "./db";
 import { verifierAntiTriche } from "./etatPoste";
+import { verifierOrdrePointage } from "./ordrePointage";
 import { estPhotoValide } from "./photo";
 
 export type TypePointage = "arrivee" | "pause" | "reprise" | "depart";
@@ -171,6 +172,23 @@ export async function enregistrerPointage(options: {
   }
 
   const maintenant = new Date().toISOString();
+
+  /* Contrôle d'ordre : la séquence de la journée doit être respectée
+     (arrivée → pause → reprise → départ). Les pointages rejetés par l'Admin
+     sont supprimés localement, ils ne bloquent donc pas la suite. */
+  const jour = await query<{ type: string }>(
+    `SELECT type FROM pointages
+      WHERE utilisateur_id = ?
+        AND date(detected_at, 'localtime') = date(?, 'localtime')
+      ORDER BY detected_at ASC, rowid ASC`,
+    [utilisateurId, maintenant],
+  );
+  const erreurOrdre = verifierOrdrePointage(
+    modeFlexible,
+    jour.map(ligne => ligne.type),
+    type,
+  );
+  if (erreurOrdre) return { ok: false, message: erreurOrdre };
 
   /* Un poste standard n'accepte qu'un pointage par type et par jour. Un poste
      flexible autorise plusieurs arrivées et départs dans la même journée. */
