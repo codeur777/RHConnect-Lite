@@ -132,15 +132,15 @@ export default function Parametres() {
 
   useEffect(() => {
     if (!autorise) return;
-    actualiser().catch(erreur => toast.erreur(String(erreur)));
+    actualiser().catch(() => toast.erreur("Une erreur est survenue. Réessayez."));
   }, [autorise, toast]);
 
   function enregistrerAgent() {
     try {
       enregistrerConfigurationAgent(urlAgent, jetonAgent);
       notifier("Configuration de l'agent enregistrée sur ce poste.");
-    } catch (erreur) {
-      toast.erreur(String(erreur));
+    } catch {
+      toast.erreur("Une erreur est survenue. Réessayez.");
     }
   }
 
@@ -160,8 +160,8 @@ export default function Parametres() {
         `Biométrie de ${employe.prenom} ${employe.nom} supprimée. Un nouvel enrôlement peut être fait depuis la liste des employés.`,
       );
       await actualiser();
-    } catch (erreur) {
-      toast.erreur(String(erreur));
+    } catch {
+      toast.erreur("Une erreur est survenue. Réessayez.");
     } finally {
       setEmployeAReinitialiser(null);
     }
@@ -186,8 +186,8 @@ export default function Parametres() {
       setSite(valeur);
       setConfiguration(etat => (etat ? { ...etat, site: valeur } : etat));
       notifier(valeur ? `Site enregistré : ${valeur}.` : "Nom du site effacé.");
-    } catch (erreur) {
-      toast.erreur(String(erreur));
+    } catch {
+      toast.erreur("Une erreur est survenue. Réessayez.");
     } finally {
       setOccupeSite(false);
     }
@@ -202,11 +202,11 @@ export default function Parametres() {
         toast.attention("Ce poste n'est pas encore activé : saisissez le code fourni avec la licence.");
       } else {
         setActivation(resultat);
-        notifier("Activation vérifiée et cache local mis à jour.");
+        notifier("Activation vérifiée.");
       }
       setQuota(await quotaEmployes());
-    } catch (erreur) {
-      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } catch {
+      toast.erreur("Une erreur est survenue. Réessayez.");
     } finally {
       setOccupeActivation(false);
     }
@@ -232,10 +232,10 @@ export default function Parametres() {
       setQuota(await quotaEmployes());
       const limite = nouvelle.utilisateurs_max ?? "illimité";
       toast.succes(
-        `Activation enregistrée : ${limite} employé(s) maximum.${avertissement}`,
+        `Activation enregistrée (${limite} employés maximum).${avertissement}`,
       );
-    } catch (erreur) {
-      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } catch {
+      toast.erreur("Une erreur est survenue. Réessayez.");
     } finally {
       setOccupeActivation(false);
     }
@@ -246,8 +246,8 @@ export default function Parametres() {
     try {
       const resultat = await appliquerMiseAJour();
       if (resultat === "a_jour") toast.succes("L'application est déjà à jour.");
-    } catch (erreur) {
-      toast.erreur(erreur instanceof Error ? erreur.message : String(erreur));
+    } catch {
+      toast.erreur("Une erreur est survenue. Réessayez.");
     } finally {
       setOccupeMaj(false);
     }
@@ -257,8 +257,8 @@ export default function Parametres() {
     try {
       const resultat = await exporterPointagesXlsx();
       notifier(resultat.message);
-    } catch (erreur) {
-      toast.erreur(`Export impossible : ${String(erreur)}`);
+    } catch {
+      toast.erreur("L'export n'a pas pu être créé. Réessayez.");
     }
   }
 
@@ -334,12 +334,7 @@ export default function Parametres() {
               <p className="mt-2 text-sm text-gray-500">Configuration introuvable.</p>
             )}
             <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">
-              Le classeur cible est enregistré côté serveur : le poste ne peut pas choisir une autre destination.
-              Chaque lot alimente aussi l’onglet « Synthèse » : une ligne par employé et par jour avec
-              les heures d’arrivée, de pause et de départ, les retards détaillés, le total, les heures
-              travaillées, le matricule, les méthodes et le site. Les colonnes en retard sont en rouge. Pour un
-              poste flexible, une ligne est écrite par arrivée et son départ, avec « Non-marqué » en
-              rouge tant que le départ n’a pas été enregistré.
+              Les pointages sont envoyés automatiquement vers le Google Sheet configuré pour ce poste.
             </p>
           </section>
 
@@ -449,8 +444,7 @@ export default function Parametres() {
                   </button>
                 </div>
                 <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-                  Un code n'est utilisable qu'une seule fois. Le renouvellement remplace le quota et
-                  l'autorisation de mise à jour sans effacer les données du poste.
+                  Un code ne peut être utilisé qu'une seule fois. Le renouvellement ne supprime pas les données du poste.
                 </span>
               </label>
             </div>
@@ -499,8 +493,7 @@ export default function Parametres() {
               </button>
             </div>
             <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-              Colonnes A:J : Matricule, Employé, Poste, Type, Méthode, Identité, Statut, ID, Synchronisé le, Site.
-              Seuls les pointages de la base locale sont exportés : aucun code client ni donnée de licence.
+              Exporte les pointages enregistrés sur ce poste au format Excel.
             </p>
           </section>
 
@@ -555,14 +548,8 @@ export default function Parametres() {
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
             <h2 className="font-semibold text-gray-900 dark:text-white">Réinitialisation biométrique</h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-              Supprime les modèles biométriques locaux de l'employé, y compris inactif. Le
-              ré-enrôlement se fait ensuite depuis la liste des employés, avec le bouton
-              « Enregistrer la biométrie ».
-            </p>
-            <p className="mt-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-              La clé de chiffrement biométrique reste dans ce navigateur (IndexedDB). Après
-              effacement des données du site ou changement de navigateur, les modèles apparaissent
-              « illisibles » : réinitialisez puis ré-enrôlez l'employé.
+              Supprime la biométrie enregistrée sur ce poste pour l'employé sélectionné. Vous pourrez
+              l'enregistrer à nouveau depuis la liste des employés.
             </p>
             <ul className="mt-4 divide-y divide-gray-200 dark:divide-gray-700">
               {employes.map(employe => (

@@ -79,9 +79,7 @@ interface ResultatValidations {
 }
 
 let synchronisationEnCours: Promise<ResultatSync> | null = null;
-const MESSAGE_MODE_TEST =
-  "Mode test local actif : aucune ligne n'est écrite dans Google Sheets. " +
-  "Installez la clé du compte de service et désactivez RHCL_SHEETS_TEST.";
+const MESSAGE_MODE_TEST = "Mode test actif : les pointages ne sont pas envoyés vers Google Sheets sur ce poste.";
 
 function backoff(tentatives: number): string {
   const secondes = Math.min(3600, 2 ** Math.min(tentatives + 1, 12));
@@ -359,10 +357,10 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
         deja_synchronises: 0,
         heure_serveur: heureServeur,
       };
-    } catch (erreur) {
+    } catch {
       return {
         ok: false,
-        message: `Connexion au Google Sheet impossible : ${erreur instanceof Error ? erreur.message : String(erreur)}`,
+        message: "Connexion au Google Sheet impossible pour le moment. Vérifiez la connexion internet puis réessayez.",
         envoyes: 0,
         deja_synchronises: 0,
       };
@@ -416,7 +414,7 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
     await marquerEchec(file, detail);
     return {
       ok: false,
-      message: `Synchronisation refusée : ${detail}. Les pointages restent en file locale.`,
+      message: "La synchronisation n'a pas abouti. Les pointages restent enregistrés sur ce poste et seront renvoyés automatiquement.",
       envoyes: 0,
       deja_synchronises: 0,
     };
@@ -454,12 +452,10 @@ async function executerSync(tailleLot: number, declencheur: string): Promise<Res
 
   try {
     await transaction(etapes);
-  } catch (erreur) {
+  } catch {
     return {
       ok: false,
-      message: `Écriture Sheets réussie mais validation locale impossible : ${
-        erreur instanceof Error ? erreur.message : String(erreur)
-      }`,
+      message: "Les pointages ont été envoyés, mais la confirmation locale a échoué. Réessayez la synchronisation.",
       envoyes: 0,
       deja_synchronises: 0,
     };
