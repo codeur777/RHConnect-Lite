@@ -15,14 +15,17 @@
 import {
   COLONNES,
   COLONNES_SYNTHESE,
-  NOM_SYNTHESE,
-  appliquerPointageFlexible,
+  COLONNES_SYNTHESE_ENSEIGNANT,
+  NOM_SYNTHESE_EMPLOYE,
+  NOM_SYNTHESE_ENSEIGNANT,
+  NOM_SYNTHESE_LEGACY,
+  appliquerPointageEnseignant,
   cleSynthese,
   construireLigneSynthese,
-  creerEtatSyntheseFlexible,
-  estLigneFlexible,
+  creerEtatSyntheseEnseignant,
   estPointageFlexible,
   migrerLigneSynthese,
+  normaliserHeure,
   sansFormule,
 } from "../server/sheets-core.js";
 import {
@@ -398,215 +401,172 @@ export async function testerClasseur(env, { spreadsheetId, sheetName }) {
 }
 
 /**
- * Alimente l'onglet « Synthèse » : une ligne par employé et par jour. Les
- * colonnes de retard reçoivent un fond rouge.
+ * Alimente l'onglet "Synthèse Employé" : une ligne par employé standard et par jour.
+ * Les colonnes de retard reçoivent un fond rouge.
  */
-async function ecrireSynthese(env, client, spreadsheetId, pointages) {
+async function ecrireSyntheseEmploye(env, client, spreadsheetId, pointages) {
   if (!pointages.length) return { ok: true, lignes: 0, en_retard: 0 };
 
   const metadonnees = await googleFetch(client, {
     url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title,sheets.basicFilter`,
   });
-  let onglet = (metadonnees.data?.sheets || []).find(
-    item => item.properties?.title === NOM_SYNTHESE,
-  );
+  const feuilles = metadonnees.data?.sheets || [];
+  let onglet = feuilles.find(item => item.properties?.title === NOM_SYNTHESE_EMPLOYE);
+  const legacy = feuilles.find(item => item.properties?.title === NOM_SYNTHESE_LEGACY);
   const misesEnPage = [];
+
+  if (!onglet && legacy) {
+    const legacyId = Number(legacy.properties?.sheetId);
+    if (Number.isFinite(legacyId)) {
+      await googleFetch(client, {
+        url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+        method: "POST",
+        data: { requests: [{ updateSheetProperties: { properties: { sheetId: legacyId, title: NOM_SYNTHESE_EMPLOYE }, fields: "title" } }] },
+      });
+      onglet = { ...legacy, properties: { ...legacy.properties, title: NOM_SYNTHESE_EMPLOYE } };
+    }
+  }
 
   if (!onglet) {
     const creation = await googleFetch(client, {
       url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
       method: "POST",
-      data: { requests: [{ addSheet: { properties: { title: NOM_SYNTHESE } } }] },
+      data: { requests: [{ addSheet: { properties: { title: NOM_SYNTHESE_EMPLOYE } } }] },
     });
     onglet = creation.data?.replies?.[0]?.addSheet?.properties;
-    if (!onglet) throw new Error("Impossible de créer l'onglet « Synthèse ».");
+    if (!onglet) throw new Error("Impossible de créer l'onglet \"Synthèse Employé\".");
   }
   const sheetId = Number(onglet.properties?.sheetId ?? onglet.sheetId);
-  if (!Number.isFinite(sheetId)) throw new Error("Identifiant de l'onglet « Synthèse » introuvable.");
-  misesEnPage.push({
-    updateSheetProperties: {
-      properties: { sheetId, gridProperties: { frozenRowCount: 1 } },
-      fields: "gridProperties.frozenRowCount",
-    },
-  });
+  if (!Number.isFinite(sheetId)) throw new Error("Identifiant de l'onglet \"Synthèse Employé\" introuvable.");
+  misesEnPage.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } });
 
-  /* Les en-têtes sont réécrits à chaque lot : migre un ancien onglet 11 colonnes. */
-  await googleFetch(client, {
-    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A1:Q1`,
-    method: "PUT",
-    params: { valueInputOption: "RAW" },
-    data: { values: [COLONNES_SYNTHESE] },
-  });
-  misesEnPage.push({
-    repeatCell: {
-      range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 17 },
-      cell: {
-        userEnteredFormat: {
-          backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 },
-          textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } },
-        },
-      },
-      fields: "userEnteredFormat(backgroundColor,textFormat)",
-    },
-  });
-
-  /* Filtres par colonne sur la ligne d'en-tête (nom, heures, statut, retards…). */
+  await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_EMPLOYE)}!A1:Q1`, method: "PUT", params: { valueInputOption: "RAW" }, data: { values: [COLONNES_SYNTHESE] } });
+  misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: 17 }, cell: { userEnteredFormat: { backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
   if (!onglet.basicFilter) {
-    misesEnPage.push({
-      setBasicFilter: {
-        filter: {
-          range: {
-            sheetId,
-            startRowIndex: 0,
-            startColumnIndex: 0,
-            endColumnIndex: COLONNES_SYNTHESE.length,
-          },
-        },
-      },
-    });
+    misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: COLONNES_SYNTHESE.length } } } });
   }
 
-  const lecture = await googleFetch(client, {
-    url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A2:Q5000`,
-  });
+  const lecture = await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_EMPLOYE)}!A2:Q5000` });
   const parCle = new Map();
-  const flexiblesExistantes = [];
   (lecture.data?.values || []).forEach((valeurs, index) => {
     const ligne = migrerLigneSynthese(valeurs);
-    if (estLigneFlexible(ligne)) {
-      flexiblesExistantes.push({ numero: index + 2, valeurs: ligne });
-      return;
-    }
     const cle = `${ligne[0] || ""}|${ligne[14] || ""}`;
     if (cle !== "|") parCle.set(cle, { numero: index + 2, valeurs: ligne });
   });
 
-  const pointagesStandard = [];
-  const pointagesFlexibles = [];
-  for (const pointage of pointages) {
-    if (estPointageFlexible(pointage)) pointagesFlexibles.push(pointage);
-    else pointagesStandard.push(pointage);
-  }
-
   const modifiees = new Map();
-  for (const pointage of pointagesStandard) {
+  for (const pointage of pointages) {
     const cle = cleSynthese(pointage);
     const precedente = modifiees.get(cle) || parCle.get(cle);
-    modifiees.set(cle, {
-      numero: precedente?.numero ?? null,
-      valeurs: construireLigneSynthese(pointage, precedente?.valeurs || []),
-    });
+    modifiees.set(cle, { numero: precedente?.numero ?? null, valeurs: construireLigneSynthese(pointage, precedente?.valeurs || []) });
   }
-
-  /* Une ligne par arrivée flexible : les pointages sont traités dans l'ordre
-     chronologique pour apparier les départs et clôturer les arrivées ouvertes. */
-  const etatFlexible = creerEtatSyntheseFlexible(flexiblesExistantes);
-  pointagesFlexibles
-    .slice()
-    .sort((a, b) => String(a.horodatage || "").localeCompare(String(b.horodatage || "")))
-    .forEach(pointage => appliquerPointageFlexible(etatFlexible, pointage));
-  const lignesFlexibles = etatFlexible.lignes.filter(ligne => ligne.touche);
 
   const aAjouter = [];
   const aModifier = [];
   const cellulesRouge = [];
   let prochaineLigne = (lecture.data?.values || []).length + 2;
   let enRetard = 0;
-
   const marquerRouge = (ligne, index) => {
-    cellulesRouge.push({
-      repeatCell: {
-        range: {
-          sheetId,
-          startRowIndex: ligne - 1,
-          endRowIndex: ligne,
-          startColumnIndex: index,
-          endColumnIndex: index + 1,
-        },
-        cell: {
-          userEnteredFormat: {
-            backgroundColor: { red: 1, green: 0.82, blue: 0.82 },
-            textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } },
-          },
-        },
-        fields: "userEnteredFormat(backgroundColor,textFormat)",
-      },
-    });
-  };
-
-  const ecrireLigne = (numero, valeurs, options = {}) => {
-    const ligne = numero ?? prochaineLigne++;
-    if (numero) aModifier.push({ range: `${NOM_SYNTHESE}!A${ligne}:Q${ligne}`, values: [valeurs] });
-    else aAjouter.push(valeurs);
-
-    /* On efface d'abord l'ancien fond des colonnes d'heures et de retard : une
-       mise à jour ne doit pas conserver le rouge d'un pointage devenu sans retard. */
-    misesEnPage.push({
-      repeatCell: {
-        range: {
-          sheetId,
-          startRowIndex: ligne - 1,
-          endRowIndex: ligne,
-          startColumnIndex: 3,
-          endColumnIndex: 13,
-        },
-        cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } },
-        fields: "userEnteredFormat.backgroundColor",
-      },
-    });
-
-    const total = Number(valeurs[12]) || 0;
-    if (total > 0) {
-      enRetard += 1;
-      const colonnes = [7, 12, ...[8, 9, 10, 11].filter(index => (Number(valeurs[index]) || 0) > 0)]
-        .filter((index, position, liste) => liste.indexOf(index) === position);
-      for (const index of colonnes) marquerRouge(ligne, index);
-    }
-
-    /* Départ flexible non enregistré : cellule « Non-marqué » en rouge. */
-    if (options.surlignerDepart) marquerRouge(ligne, 6);
-    if (options.surlignerArrivee) marquerRouge(ligne, 3);
-    return ligne;
+    cellulesRouge.push({ repeatCell: { range: { sheetId, startRowIndex: ligne - 1, endRowIndex: ligne, startColumnIndex: index, endColumnIndex: index + 1 }, cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 0.82, blue: 0.82 }, textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
   };
 
   for (const { numero, valeurs } of modifiees.values()) {
-    ecrireLigne(numero, valeurs);
-  }
-  for (const ligne of lignesFlexibles) {
-    ecrireLigne(ligne.numero, ligne.valeurs, {
-      surlignerDepart: ligne.surlignerDepart,
-      surlignerArrivee: ligne.surlignerArrivee,
-    });
+    const ligne = numero ?? prochaineLigne++;
+    if (numero) aModifier.push({ range: `${NOM_SYNTHESE_EMPLOYE}!A${ligne}:Q${ligne}`, values: [valeurs] });
+    else aAjouter.push(valeurs);
+    misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: ligne - 1, endRowIndex: ligne, startColumnIndex: 3, endColumnIndex: 13 }, cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } }, fields: "userEnteredFormat.backgroundColor" } });
+    const total = Number(valeurs[12]) || 0;
+    if (total > 0) {
+      enRetard += 1;
+      const colonnes = [7, 12, ...[8, 9, 10, 11].filter(index => (Number(valeurs[index]) || 0) > 0)].filter((index, position, liste) => liste.indexOf(index) === position);
+      for (const index of colonnes) marquerRouge(ligne, index);
+    }
   }
 
-  if (aAjouter.length) {
-    await googleFetch(client, {
-      url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE)}!A:Q:append`,
-      method: "POST",
-      params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
-      data: { values: aAjouter },
-    });
-  }
-  if (aModifier.length) {
-    await googleFetch(client, {
-      url: `${urlClasseur(spreadsheetId)}/values:batchUpdate`,
-      method: "POST",
-      params: { valueInputOption: "USER_ENTERED" },
-      data: { valueInputOption: "USER_ENTERED", data: aModifier },
-    });
-  }
+  if (aAjouter.length) await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_EMPLOYE)}!A:Q:append`, method: "POST", params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" }, data: { values: aAjouter } });
+  if (aModifier.length) await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}/values:batchUpdate`, method: "POST", params: { valueInputOption: "USER_ENTERED" }, data: { valueInputOption: "USER_ENTERED", data: aModifier } });
   const requetes = [...misesEnPage, ...cellulesRouge];
-  if (requetes.length) {
-    await googleFetch(client, {
-      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
-      method: "POST",
-      data: { requests: requetes },
-    });
-  }
-
-  return { ok: true, lignes: modifiees.size + lignesFlexibles.length, en_retard: enRetard };
+  if (requetes.length) await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: requetes } });
+  return { ok: true, lignes: modifiees.size, en_retard: enRetard };
 }
 
+/**
+ * Alimente l'onglet "Synthèse Enseignant" : une ligne par paire arrivée/départ.
+ */
+async function ecrireSyntheseEnseignant(env, client, spreadsheetId, pointages) {
+  if (!pointages.length) return { ok: true, lignes: 0 };
+  const metadonnees = await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title,sheets.basicFilter` });
+  let onglet = (metadonnees.data?.sheets || []).find(item => item.properties?.title === NOM_SYNTHESE_ENSEIGNANT);
+  const misesEnPage = [];
+  if (!onglet) {
+    const creation = await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: [{ addSheet: { properties: { title: NOM_SYNTHESE_ENSEIGNANT } } }] } });
+    onglet = creation.data?.replies?.[0]?.addSheet?.properties;
+    if (!onglet) throw new Error("Impossible de créer l'onglet \"Synthèse Enseignant\".");
+  }
+  const sheetId = Number(onglet.properties?.sheetId ?? onglet.sheetId);
+  if (!Number.isFinite(sheetId)) throw new Error("Identifiant de l'onglet \"Synthèse Enseignant\" introuvable.");
+  const nbCols = COLONNES_SYNTHESE_ENSEIGNANT.length;
+  const derniereColonne = String.fromCharCode(64 + nbCols); // J pour 10
+  misesEnPage.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } });
+  await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT)}!A1:${derniereColonne}1`, method: "PUT", params: { valueInputOption: "RAW" }, data: { values: [COLONNES_SYNTHESE_ENSEIGNANT] } });
+  misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: nbCols }, cell: { userEnteredFormat: { backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
+  if (!onglet.basicFilter) misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: nbCols } } } });
+
+  const lecture = await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT)}!A2:${derniereColonne}5000` });
+  const existantes = (lecture.data?.values || []).map((valeurs, index) => ({ numero: index + 2, valeurs: Array.from({ length: nbCols }, (_, i) => valeurs[i] ?? "") }));
+  const etat = creerEtatSyntheseEnseignant(existantes);
+  pointages.slice().sort((a, b) => String(a.horodatage || "").localeCompare(String(b.horodatage || ""))).forEach(pointage => appliquerPointageEnseignant(etat, pointage));
+
+  const joursTouches = new Set();
+  for (const ligne of etat.lignes) if (ligne.touche) joursTouches.add(`${ligne.valeurs[0]}|${ligne.valeurs[1]}`);
+  for (const cle of joursTouches) {
+    const concernees = etat.lignes.filter(l => `${l.valeurs[0]}|${l.valeurs[1]}` === cle);
+    let total = 0;
+    for (const l of concernees) { const m = normaliserHeure(l.valeurs[7]); if (m) { const [h, mm] = m.split(":").map(Number); total += h * 60 + mm; } }
+    const totalTexte = concernees.some(l => normaliserHeure(l.valeurs[7])) ? `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}` : "";
+    for (const l of concernees) { if (l.valeurs[8] !== totalTexte) { l.valeurs[8] = totalTexte; l.touche = true; } }
+  }
+
+  const aAjouter = [];
+  const aModifier = [];
+  const cellulesRouge = [];
+  let prochaineLigne = (lecture.data?.values || []).length + 2;
+  const marquerRouge = (ligne, index) => { cellulesRouge.push({ repeatCell: { range: { sheetId, startRowIndex: ligne - 1, endRowIndex: ligne, startColumnIndex: index, endColumnIndex: index + 1 }, cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 0.82, blue: 0.82 }, textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } }); };
+
+  for (const ligne of etat.lignes.filter(l => l.touche)) {
+    const numero = ligne.numero ?? prochaineLigne++;
+    if (ligne.numero) aModifier.push({ range: `${NOM_SYNTHESE_ENSEIGNANT}!A${numero}:${derniereColonne}${numero}`, values: [ligne.valeurs] });
+    else { ligne.numero = numero; aAjouter.push(ligne.valeurs); }
+    misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: numero - 1, endRowIndex: numero, startColumnIndex: 5, endColumnIndex: 7 }, cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } }, fields: "userEnteredFormat.backgroundColor" } });
+    if (ligne.surlignerArrivee) marquerRouge(numero, 5);
+    if (ligne.surlignerDepart) marquerRouge(numero, 6);
+  }
+
+  if (aAjouter.length) await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT)}!A:${derniereColonne}:append`, method: "POST", params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" }, data: { values: aAjouter } });
+  if (aModifier.length) await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}/values:batchUpdate`, method: "POST", params: { valueInputOption: "USER_ENTERED" }, data: { valueInputOption: "USER_ENTERED", data: aModifier } });
+  const requetes = [...misesEnPage, ...cellulesRouge];
+  if (requetes.length) await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: requetes } });
+  return { ok: true, lignes: etat.lignes.filter(l => l.touche).length };
+}
+
+async function ecrireSynthese(env, client, spreadsheetId, pointages) {
+  if (!pointages.length) return { ok: true, lignes: 0, en_retard: 0 };
+  const standards = [];
+  const flexibles = [];
+  for (const p of pointages) (estPointageFlexible(p) ? flexibles : standards).push(p);
+  const resultats = [];
+  if (standards.length) {
+    try { resultats.push({ nom: NOM_SYNTHESE_EMPLOYE, ...(await ecrireSyntheseEmploye(env, client, spreadsheetId, standards)) }); }
+    catch (e) { resultats.push({ nom: NOM_SYNTHESE_EMPLOYE, ok: false, message: String(e.message || e) }); }
+  }
+  if (flexibles.length) {
+    try { resultats.push({ nom: NOM_SYNTHESE_ENSEIGNANT, ...(await ecrireSyntheseEnseignant(env, client, spreadsheetId, flexibles)) }); }
+    catch (e) { resultats.push({ nom: NOM_SYNTHESE_ENSEIGNANT, ok: false, message: String(e.message || e) }); }
+  }
+  const echecs = resultats.filter(r => !r.ok);
+  if (echecs.length) return { ok: false, message: echecs.map(r => `${r.nom}: ${r.message}`).join(" | "), lignes: resultats.reduce((s, r) => s + (r.lignes || 0), 0), en_retard: resultats.reduce((s, r) => s + (r.en_retard || 0), 0) };
+  return { ok: true, lignes: resultats.reduce((s, r) => s + (r.lignes || 0), 0), en_retard: resultats.reduce((s, r) => s + (r.en_retard || 0), 0) };
+}
 /** Retrouve la ligne d'un pointage par son ID (colonne G), même si elle a bougé. */
 async function trouverLigneParId(client, spreadsheetId, sheetName, id) {
   const reponse = await googleFetch(client, {
@@ -698,7 +658,7 @@ export async function traiterValidation(
     synthese = await ecrireSynthese(env, client, spreadsheetId, pointage ? [pointage] : []);
   } catch (erreur) {
     synthese = { ok: false, message: String(erreur.message || erreur) };
-    await journaliser(env, "synthese_echec", spreadsheetId, `${NOM_SYNTHESE} · ${synthese.message}`);
+    await journaliser(env, "synthese_echec", spreadsheetId, `Synthèse : ${synthese.message}`);
   }
   await journaliser(
     env,
@@ -801,7 +761,7 @@ export async function ecrireLignes(
       env,
       "synthese_echec",
       spreadsheetId,
-      `${NOM_SYNTHESE} · ${synthese.message}`,
+      `Synthèse : ${synthese.message}`,
     );
   }
 

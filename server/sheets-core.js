@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Règles pures du classeur Google Sheet, partagées par l'API Node locale et par
  * le Worker Cloudflare. Aucune dépendance à Node, Google ou au système de
  * fichiers : uniquement les colonnes, le nettoyage et les calculs de synthèse.
@@ -16,9 +16,16 @@ export const COLONNES = [
   "Site",
 ];
 
-export const NOM_SYNTHESE = "Synthèse";
+/** Ancien nom (rétrocompatibilité) : remplacé par Synthèse Employé. */
+export const NOM_SYNTHESE_LEGACY = "Synthèse";
+/** Synthèse des postes standards (employés). */
+export const NOM_SYNTHESE_EMPLOYE = "Synthèse Employé";
+/** Synthèse des postes flexibles (enseignants). */
+export const NOM_SYNTHESE_ENSEIGNANT = "Synthèse Enseignant";
+/** Alias conservé pour compatibilité avec les anciens imports. */
+export const NOM_SYNTHESE = NOM_SYNTHESE_EMPLOYE;
 
-/** Structure demandée : 14 colonnes métier + matricule, méthodes et site. */
+/** Structure employé (standard) : 14 colonnes métier + matricule, méthodes et site. */
 export const COLONNES_SYNTHESE = [
   "Date",
   "Employé",
@@ -39,13 +46,27 @@ export const COLONNES_SYNTHESE = [
   "Site",
 ];
 
+/** Structure enseignant (flexible) : une ligne par paire arrivée/départ. */
+export const COLONNES_SYNTHESE_ENSEIGNANT = [
+  "Date",
+  "Matricule",
+  "Employé",
+  "Département",
+  "Site",
+  "Arrivée",
+  "Départ",
+  "Total heures (ligne)",
+  "Total heures journée",
+  "Méthodes",
+];
+
 const INDEX_HEURE = { arrivee: 3, pause: 4, reprise: 5, depart: 6 };
 const LIBELLES_TYPE = { arrivee: "Arrivée", pause: "Pause", reprise: "Reprise", depart: "Départ" };
 
 /** Valeur affichée quand un départ flexible n'a pas été enregistré. */
 export const NON_MARQUE = "Non-marqué";
 
-/** Marqueur de statut d'une ligne de synthèse issue d'un poste flexible. */
+/** Marqueur de statut d'une ligne de synthèse issue d'un poste flexible (ancien format). */
 export const STATUT_FLEXIBLE = "Flexible";
 
 /** Horaires de référence du poste (configurables côté pointage). */
@@ -63,7 +84,7 @@ export function sansFormule(valeur) {
   return /^[=+\-@]/.test(texte) ? `'${texte}` : texte;
 }
 
-/** Clé de regroupement d'une ligne de synthèse : un employé, un jour. */
+/** Clé de regroupement d'une ligne de synthèse standard : un employé, un jour. */
 export function cleSynthese(pointage) {
   return `${pointage.date_local || ""}|${pointage.matricule || pointage.identite || ""}`;
 }
@@ -102,7 +123,7 @@ export function migrerLigneSynthese(valeurs) {
 }
 
 /**
- * Construit ou met à jour une ligne de synthèse à partir d'un pointage réel.
+ * Construit ou met à jour une ligne de synthèse standard à partir d'un pointage réel.
  * Les colonnes calculées sont recalculées à chaque pointage pour refléter
  * l'ensemble de la journée (arrivée, pause, reprise, départ).
  */
@@ -174,7 +195,7 @@ export function estPointageFlexible(pointage) {
   return String(pointage?.poste_mode || "") === "flexible";
 }
 
-/** Une ligne de synthèse existante provient-elle d'un poste flexible ? */
+/** Une ligne de synthèse existante provient-elle d'un poste flexible (ancien format) ? */
 export function estLigneFlexible(ligne) {
   return String(ligne?.[7] || "").trim() === STATUT_FLEXIBLE;
 }
@@ -185,11 +206,11 @@ export function cleSyntheseFlexible(pointage) {
   return `${pointage?.date_local || ""}|${pointage?.matricule || pointage?.employe || ""}|${arrivee}`;
 }
 
-function ajouterMethode(ligne, pointage) {
-  const methodes = String(ligne[15] || "");
+function ajouterMethode(ligne, pointage, indexMethodes = 15) {
+  const methodes = String(ligne[indexMethodes] || "");
   const nouvelle = `${LIBELLES_TYPE[pointage.type] || pointage.type} : ${pointage.methode}`;
   if (!methodes.split(";").some(partie => partie.trim() === nouvelle)) {
-    ligne[15] = methodes ? `${methodes}; ${nouvelle}` : nouvelle;
+    ligne[indexMethodes] = methodes ? `${methodes}; ${nouvelle}` : nouvelle;
   }
 }
 
@@ -201,6 +222,174 @@ function heuresTravaillees(arrivee, depart) {
   if (duree < 0) duree += 24 * 60;
   return formatDuree(duree);
 }
+
+function ligneVideEnseignant() {
+  return Array.from({ length: COLONNES_SYNTHESE_ENSEIGNANT.length }, () => "");
+}
+
+/**
+ * État mutable de la synthèse enseignant pour un lot de pointages.
+ * `existantes` provient de la lecture de l'onglet (lignes déjà écrites).
+ */
+export function creerEtatSyntheseEnseignant(existantes = []) {
+  return {
+    lignes: existantes.map(item => ({
+      numero: item.numero ?? null,
+      valeurs: Array.from(
+        { length: COLONNES_SYNTHESE_ENSEIGNANT.length },
+        (_, index) => item.valeurs?.[index] ?? "",
+      ),
+      touche: false,
+      surlignerArrivee: false,
+      surlignerDepart: false,
+    })),
+  };
+}
+
+/**
+ * Applique un pointage enseignant (flexible) à l'état :
+ * - une arrivée sans départ précédent ouvre une nouvelle ligne ;
+ * - une nouvelle arrivée clôture l'arrivée encore ouverte en « Non-marqué » ;
+ * - un départ clôture l'arrivée ouverte la plus récente.
+ * Les totaux de journée sont recalculés pour les journées touchées.
+ */
+export function appliquerPointageEnseignant(etat, pointage) {
+  const heure = normaliserHeure(pointage?.heure_locale);
+  if (!heure) return null;
+
+  const date = pointage.date_local || "";
+  const matricule = pointage.matricule || pointage.employe || "";
+  const identite = pointage.employe || "";
+  const poste = pointage.poste || "";
+  const site = pointage.site || "";
+  const cleJour = `${date}|${matricule}`;
+
+  const correspond = ligne =>
+    `${ligne.valeurs[0]}|${ligne.valeurs[1]}` === cleJour;
+
+  let touche = null;
+
+  if (pointage.type === "arrivee") {
+    /* Rejeu d'une arrivée déjà écrite : simple mise à jour des métadonnées. */
+    const existante = etat.lignes.find(
+      ligne => correspond(ligne) && normaliserHeure(ligne.valeurs[5]) === heure,
+    );
+    if (existante) {
+      existante.valeurs[2] = identite || existante.valeurs[2];
+      existante.valeurs[3] = poste || existante.valeurs[3];
+      existante.valeurs[4] = site || existante.valeurs[4];
+      ajouterMethode(existante.valeurs, pointage, 9);
+      existante.touche = true;
+      touche = existante;
+    } else {
+      /* Nouvelle arrivée : clôture l'arrivée encore ouverte de la même journée. */
+      for (const ligne of etat.lignes) {
+        if (!correspond(ligne)) continue;
+        if (normaliserHeure(ligne.valeurs[6])) continue;
+        ligne.valeurs[6] = NON_MARQUE;
+        ligne.valeurs[7] = "";
+        ligne.surlignerDepart = true;
+        ligne.touche = true;
+      }
+
+      const valeurs = ligneVideEnseignant();
+      valeurs[0] = date;
+      valeurs[1] = matricule;
+      valeurs[2] = identite;
+      valeurs[3] = poste;
+      valeurs[4] = site;
+      valeurs[5] = heure;
+      ajouterMethode(valeurs, pointage, 9);
+      const ligne = {
+        numero: null,
+        valeurs,
+        touche: true,
+        surlignerArrivee: false,
+        surlignerDepart: false,
+      };
+      etat.lignes.push(ligne);
+      touche = ligne;
+    }
+  } else if (pointage.type === "depart") {
+    /* Ferme l'arrivée ouverte la plus récente (heure d'arrivée la plus tardive). */
+    let ouverte = null;
+    for (const ligne of etat.lignes) {
+      if (!correspond(ligne)) continue;
+      if (normaliserHeure(ligne.valeurs[6])) continue;
+      if (!ouverte || normaliserHeure(ligne.valeurs[5]) > normaliserHeure(ouverte.valeurs[5])) {
+        ouverte = ligne;
+      }
+    }
+
+    if (ouverte) {
+      ouverte.valeurs[6] = heure;
+      ouverte.valeurs[7] = heuresTravaillees(ouverte.valeurs[5], heure);
+      ouverte.valeurs[4] = site || ouverte.valeurs[4];
+      ajouterMethode(ouverte.valeurs, pointage, 9);
+      ouverte.touche = true;
+      touche = ouverte;
+    } else {
+      /* Rejeu d'un départ déjà écrit au même horaire : rien à ajouter. */
+      const deja = etat.lignes.find(
+        ligne => correspond(ligne) && normaliserHeure(ligne.valeurs[6]) === heure,
+      );
+      if (deja) {
+        ajouterMethode(deja.valeurs, pointage, 9);
+        deja.touche = true;
+        touche = deja;
+      } else {
+        /* Départ sans arrivée connue : ligne ouverte avec arrivée « Non-marqué ». */
+        const valeurs = ligneVideEnseignant();
+        valeurs[0] = date;
+        valeurs[1] = matricule;
+        valeurs[2] = identite;
+        valeurs[3] = poste;
+        valeurs[4] = site;
+        valeurs[5] = NON_MARQUE;
+        valeurs[6] = heure;
+        valeurs[7] = "";
+        ajouterMethode(valeurs, pointage, 9);
+        const ligne = {
+          numero: null,
+          valeurs,
+          touche: true,
+          surlignerArrivee: true,
+          surlignerDepart: false,
+        };
+        etat.lignes.push(ligne);
+        touche = ligne;
+      }
+    }
+  } else {
+    return null;
+  }
+
+  recalculerTotalJourneeEnseignant(etat, cleJour);
+  return touche;
+}
+
+/** Recalcule le total journée pour toutes les lignes d'un employé/jour enseignant. */
+export function recalculerTotalJourneeEnseignant(etat, cleJour) {
+  const concernees = etat.lignes.filter(ligne => `${ligne.valeurs[0]}|${ligne.valeurs[1]}` === cleJour);
+  let total = 0;
+  for (const ligne of concernees) {
+    const minutes = minutesHoraire(ligne.valeurs[7]);
+    if (minutes !== null) total += minutes;
+  }
+  const totalTexte = concernees.some(ligne => minutesHoraire(ligne.valeurs[7]) !== null)
+    ? formatDuree(total)
+    : "";
+  for (const ligne of concernees) {
+    if (ligne.valeurs[8] !== totalTexte) {
+      ligne.valeurs[8] = totalTexte;
+      ligne.touche = true;
+    }
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Compatibilité ancien format flexible (conservé, non utilisé par défaut).   */
+/* -------------------------------------------------------------------------- */
 
 function ligneVide() {
   return Array.from({ length: COLONNES_SYNTHESE.length }, () => "");
@@ -226,11 +415,7 @@ export function creerEtatSyntheseFlexible(existantes = []) {
 }
 
 /**
- * Applique un pointage flexible à l'état :
- * - une arrivée sans départ précédent ouvre une nouvelle ligne ;
- * - une nouvelle arrivée clôture l'arrivée encore ouverte en « Non-marqué » ;
- * - un départ clôture l'arrivée ouverte la plus récente.
- * Les lignes touchées sont marquées pour l'écriture (ajout ou mise à jour).
+ * Applique un pointage flexible à l'état (ancien format 17 colonnes).
  */
 export function appliquerPointageFlexible(etat, pointage) {
   const heure = normaliserHeure(pointage?.heure_locale);
@@ -246,9 +431,6 @@ export function appliquerPointageFlexible(etat, pointage) {
     ligne.valeurs[0] === date && ligne.valeurs[14] === matricule && estLigneFlexible(ligne.valeurs);
 
   if (pointage.type === "arrivee") {
-    /* Rejeu d'une arrivée déjà écrite : simple mise à jour des métadonnées.
-       Ce contrôle doit précéder la clôture des arrivées ouvertes, sinon le
-       rejeu fermerait sa propre ligne. */
     const existante = etat.lignes.find(
       ligne => correspond(ligne) && normaliserHeure(ligne.valeurs[3]) === heure,
     );
@@ -261,7 +443,6 @@ export function appliquerPointageFlexible(etat, pointage) {
       return existante;
     }
 
-    /* Nouvelle arrivée : clôture l'arrivée encore ouverte de la même journée. */
     for (const ligne of etat.lignes) {
       if (!correspond(ligne)) continue;
       if (normaliserHeure(ligne.valeurs[6])) continue;
@@ -280,19 +461,12 @@ export function appliquerPointageFlexible(etat, pointage) {
     valeurs[14] = matricule;
     valeurs[16] = site;
     ajouterMethode(valeurs, pointage);
-    const ligne = {
-      numero: null,
-      valeurs,
-      touche: true,
-      surlignerArrivee: false,
-      surlignerDepart: false,
-    };
+    const ligne = { numero: null, valeurs, touche: true, surlignerArrivee: false, surlignerDepart: false };
     etat.lignes.push(ligne);
     return ligne;
   }
 
   if (pointage.type === "depart") {
-    /* Ferme l'arrivée ouverte la plus récente (heure d'arrivée la plus tardive). */
     let ouverte = null;
     for (const ligne of etat.lignes) {
       if (!correspond(ligne)) continue;
@@ -311,13 +485,11 @@ export function appliquerPointageFlexible(etat, pointage) {
       return ouverte;
     }
 
-    /* Rejeu d'un départ déjà écrit au même horaire : rien à ajouter. */
     const deja = etat.lignes.find(
       ligne => correspond(ligne) && normaliserHeure(ligne.valeurs[6]) === heure,
     );
     if (deja) return deja;
 
-    /* Départ sans arrivée connue : ligne ouverte avec arrivée « Non-marqué ». */
     const valeurs = ligneVide();
     valeurs[0] = date;
     valeurs[1] = identite;
@@ -328,13 +500,7 @@ export function appliquerPointageFlexible(etat, pointage) {
     valeurs[14] = matricule;
     valeurs[16] = site;
     ajouterMethode(valeurs, pointage);
-    const ligne = {
-      numero: null,
-      valeurs,
-      touche: true,
-      surlignerArrivee: true,
-      surlignerDepart: false,
-    };
+    const ligne = { numero: null, valeurs, touche: true, surlignerArrivee: true, surlignerDepart: false };
     etat.lignes.push(ligne);
     return ligne;
   }
