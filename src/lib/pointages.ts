@@ -134,7 +134,7 @@ export async function enregistrerPointage(options: {
   }
 
   const messageIllisible =
-    "La biométrie enregistrée est illisible (clé locale perdue ou donnée corrompue) : réinitialisez la biométrie puis ré-enrôlez l'employé.";
+    "La biométrie enregistrée ne peut pas être lue sur ce poste. Demandez à l'administrateur de la réinitialiser puis de l'enregistrer à nouveau.";
 
   if (methode === "visage" && !visage) {
     return {

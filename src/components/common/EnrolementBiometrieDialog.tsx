@@ -238,9 +238,8 @@ export default function EnrolementBiometrieDialog({ employe, onFermer, onEnrole 
         {illisible && (
           <div className="mt-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
             <p>
-              Un modèle est présent mais <strong>illisible</strong> : clé locale perdue, donnée
-              corrompue ou base restaurée sur un autre poste. Vous pouvez le remplacer ci-dessous ou
-              réinitialiser toute la biométrie.
+              La biométrie enregistrée ne peut plus être lue sur ce poste. Vous pouvez la remplacer ou
+              la réinitialiser puis l'enregistrer à nouveau.
             </p>
             {confirmerReinit ? (
               <div className="mt-3 flex flex-wrap gap-2">

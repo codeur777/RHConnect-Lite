@@ -127,8 +127,8 @@ export default function Pointages() {
     try {
       const resultat = await exporterPointagesXlsx();
       toast.succes(resultat.message);
-    } catch (erreur) {
-      toast.erreur(`Export impossible : ${erreur instanceof Error ? erreur.message : String(erreur)}`);
+    } catch {
+      toast.erreur("L'export n'a pas pu être créé. Réessayez.");
     } finally {
       setOccupe(false);
     }

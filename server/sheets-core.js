@@ -227,22 +227,72 @@ function ligneVideEnseignant() {
   return Array.from({ length: COLONNES_SYNTHESE_ENSEIGNANT.length }, () => "");
 }
 
+function cleJourEnseignant(date, matricule) {
+  return `${date || ""}|${matricule || ""}`;
+}
+
+function minutesDepuisHoraire(valeur) {
+  const normalise = normaliserHeure(valeur);
+  if (!normalise) return Number.POSITIVE_INFINITY;
+  const [h, m] = normalise.split(":").map(Number);
+  return h * 60 + m;
+}
+
 /**
  * État mutable de la synthèse enseignant pour un lot de pointages.
  * `existantes` provient de la lecture de l'onglet (lignes déjà écrites).
+ * Les lignes "suite" (colonnes identité vides) héritent la clé du groupe précédent.
  */
 export function creerEtatSyntheseEnseignant(existantes = []) {
+  let derniereCle = "";
+  let dernierDate = "";
+  let dernierMatricule = "";
+  let dernierEmploye = "";
+  let dernierDepartement = "";
+  let dernierSite = "";
   return {
-    lignes: existantes.map(item => ({
-      numero: item.numero ?? null,
-      valeurs: Array.from(
+    lignes: existantes.map(item => {
+      const valeurs = Array.from(
         { length: COLONNES_SYNTHESE_ENSEIGNANT.length },
         (_, index) => item.valeurs?.[index] ?? "",
-      ),
-      touche: false,
-      surlignerArrivee: false,
-      surlignerDepart: false,
-    })),
+      );
+      const date = String(valeurs[0] || "").trim();
+      const matricule = String(valeurs[1] || "").trim();
+      if (date || matricule) {
+        derniereCle = cleJourEnseignant(date, matricule);
+        dernierDate = date;
+        dernierMatricule = matricule;
+        dernierEmploye = String(valeurs[2] || "");
+        dernierDepartement = String(valeurs[3] || "");
+        dernierSite = String(valeurs[4] || "");
+      } else if (derniereCle) {
+        // Ligne de suite : on restaure la clé (l'affichage sera re-compacté au recalcul).
+        valeurs[0] = dernierDate;
+        valeurs[1] = dernierMatricule;
+        if (!valeurs[2]) valeurs[2] = dernierEmploye;
+        if (!valeurs[3]) valeurs[3] = dernierDepartement;
+        if (!valeurs[4]) valeurs[4] = dernierSite;
+      }
+      return {
+        numero: item.numero ?? null,
+        valeurs,
+        cleJour: (date || matricule) ? cleJourEnseignant(date, matricule) : derniereCle,
+        touche: false,
+        surlignerArrivee: false,
+        surlignerDepart: false,
+      };
+    }),
+  };
+}
+
+function ligneEnseignantPourEtat(etat, cleJour, valeurs) {
+  return {
+    numero: null,
+    valeurs,
+    cleJour,
+    touche: true,
+    surlignerArrivee: false,
+    surlignerDepart: false,
   };
 }
 
@@ -262,10 +312,9 @@ export function appliquerPointageEnseignant(etat, pointage) {
   const identite = pointage.employe || "";
   const poste = pointage.poste || "";
   const site = pointage.site || "";
-  const cleJour = `${date}|${matricule}`;
+  const cleJour = cleJourEnseignant(date, matricule);
 
-  const correspond = ligne =>
-    `${ligne.valeurs[0]}|${ligne.valeurs[1]}` === cleJour;
+  const correspond = ligne => ligne.cleJour === cleJour;
 
   let touche = null;
 
@@ -300,13 +349,7 @@ export function appliquerPointageEnseignant(etat, pointage) {
       valeurs[4] = site;
       valeurs[5] = heure;
       ajouterMethode(valeurs, pointage, 9);
-      const ligne = {
-        numero: null,
-        valeurs,
-        touche: true,
-        surlignerArrivee: false,
-        surlignerDepart: false,
-      };
+      const ligne = ligneEnseignantPourEtat(etat, cleJour, valeurs);
       etat.lignes.push(ligne);
       touche = ligne;
     }
@@ -349,13 +392,8 @@ export function appliquerPointageEnseignant(etat, pointage) {
         valeurs[6] = heure;
         valeurs[7] = "";
         ajouterMethode(valeurs, pointage, 9);
-        const ligne = {
-          numero: null,
-          valeurs,
-          touche: true,
-          surlignerArrivee: true,
-          surlignerDepart: false,
-        };
+        const ligne = ligneEnseignantPourEtat(etat, cleJour, valeurs);
+        ligne.surlignerArrivee = true;
         etat.lignes.push(ligne);
         touche = ligne;
       }
@@ -368,9 +406,22 @@ export function appliquerPointageEnseignant(etat, pointage) {
   return touche;
 }
 
-/** Recalcule le total journée pour toutes les lignes d'un employé/jour enseignant. */
+/**
+ * Recalcule le total journée et compacte l'affichage du groupe (employé/jour) :
+ * - 1ère ligne (par heure d'arrivée) : identité + total journée.
+ * - lignes suivantes : colonnes identité et total journée laissées vides.
+ */
 export function recalculerTotalJourneeEnseignant(etat, cleJour) {
-  const concernees = etat.lignes.filter(ligne => `${ligne.valeurs[0]}|${ligne.valeurs[1]}` === cleJour);
+  const concernees = etat.lignes.filter(ligne => ligne.cleJour === cleJour);
+  if (!concernees.length) return;
+
+  // Ordre stable : conserver l'ordre des lignes dans la feuille.
+  concernees.sort((a, b) => {
+    const pa = etat.lignes.indexOf(a);
+    const pb = etat.lignes.indexOf(b);
+    return pa - pb;
+  });
+
   let total = 0;
   for (const ligne of concernees) {
     const minutes = minutesHoraire(ligne.valeurs[7]);
@@ -379,12 +430,38 @@ export function recalculerTotalJourneeEnseignant(etat, cleJour) {
   const totalTexte = concernees.some(ligne => minutesHoraire(ligne.valeurs[7]) !== null)
     ? formatDuree(total)
     : "";
+
+  // Référence d'identité (première valeur non vide du groupe).
+  const ref = { date: "", matricule: "", employe: "", poste: "", site: "" };
   for (const ligne of concernees) {
-    if (ligne.valeurs[8] !== totalTexte) {
-      ligne.valeurs[8] = totalTexte;
-      ligne.touche = true;
-    }
+    ref.date = ref.date || String(ligne.valeurs[0] || "");
+    ref.matricule = ref.matricule || String(ligne.valeurs[1] || "");
+    ref.employe = ref.employe || String(ligne.valeurs[2] || "");
+    ref.poste = ref.poste || String(ligne.valeurs[3] || "");
+    ref.site = ref.site || String(ligne.valeurs[4] || "");
   }
+
+  concernees.forEach((ligne, index) => {
+    const premiere = index === 0;
+    const voulu = [
+      premiere ? ref.date : "",
+      premiere ? ref.matricule : "",
+      premiere ? ref.employe : "",
+      premiere ? ref.poste : "",
+      premiere ? ref.site : "",
+      ligne.valeurs[5],
+      ligne.valeurs[6],
+      ligne.valeurs[7],
+      premiere ? totalTexte : "",
+      ligne.valeurs[9],
+    ];
+    for (let i = 0; i < voulu.length; i++) {
+      if (ligne.valeurs[i] !== voulu[i]) {
+        ligne.valeurs[i] = voulu[i];
+        ligne.touche = true;
+      }
+    }
+  });
 }
 
 /* -------------------------------------------------------------------------- */

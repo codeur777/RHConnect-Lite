@@ -11,7 +11,7 @@ interface Props {
 }
 
 /** Carte de remise du badge : le QR est copié ou remis en main propre. */
-export default function BadgeCarte({ prenom, nom, matricule, qr, payloadQr, compact }: Props) {
+export default function BadgeCarte({ prenom, nom, matricule, qr, compact }: Props) {
   const toast = useToast();
 
   const copierImage = async () => {
@@ -58,10 +58,8 @@ export default function BadgeCarte({ prenom, nom, matricule, qr, payloadQr, comp
               Copier l'image du badge
             </button>
           </div>
-          <p className="break-all font-mono text-xs">{payloadQr}</p>
           <p className="text-xs text-gray-500 dark:text-gray-400">
-            Le jeton du badge est conservé sous forme d'empreinte SHA-256 ; seul le QR est remis en main
-            propre. L'enrôlement biométrique se fait séparément depuis la liste des employés.
+            Remettez ce QR code à l'employé. Il lui servira pour pointer.
           </p>
         </div>
       </div>

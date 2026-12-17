@@ -517,15 +517,7 @@ async function ecrireSyntheseEnseignant(env, client, spreadsheetId, pointages) {
   const etat = creerEtatSyntheseEnseignant(existantes);
   pointages.slice().sort((a, b) => String(a.horodatage || "").localeCompare(String(b.horodatage || ""))).forEach(pointage => appliquerPointageEnseignant(etat, pointage));
 
-  const joursTouches = new Set();
-  for (const ligne of etat.lignes) if (ligne.touche) joursTouches.add(`${ligne.valeurs[0]}|${ligne.valeurs[1]}`);
-  for (const cle of joursTouches) {
-    const concernees = etat.lignes.filter(l => `${l.valeurs[0]}|${l.valeurs[1]}` === cle);
-    let total = 0;
-    for (const l of concernees) { const m = normaliserHeure(l.valeurs[7]); if (m) { const [h, mm] = m.split(":").map(Number); total += h * 60 + mm; } }
-    const totalTexte = concernees.some(l => normaliserHeure(l.valeurs[7])) ? `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}` : "";
-    for (const l of concernees) { if (l.valeurs[8] !== totalTexte) { l.valeurs[8] = totalTexte; l.touche = true; } }
-  }
+  // Les totaux/groupements sont recalculés par appliquerPointageEnseignant.
 
   const aAjouter = [];
   const aModifier = [];

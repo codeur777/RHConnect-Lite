@@ -148,9 +148,7 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
 
         <p className="mt-4 flex items-start gap-2 rounded-lg bg-gray-50 px-4 py-3 text-sm text-gray-600 dark:bg-gray-800 dark:text-gray-300">
           <AlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          Comparez les visages. La décision s'applique immédiatement sur ce poste, même hors
-          connexion. Valider normalise la ligne du Sheet, l'ajoute à la Synthèse et supprime la
-          capture locale. Rejeter supprime la ligne du Sheet et le pointage.
+          Comparez les deux photos avant de valider ou de rejeter ce pointage.
         </p>
 
         {erreur && (
@@ -162,8 +160,7 @@ export default function ValidationPointageDialog({ pointage, onFermer, onTermine
         {confirmationRejet ? (
           <div className="mt-5 rounded-xl border border-red-300 bg-red-50 p-4 dark:border-red-800 dark:bg-red-950">
             <p className="text-sm font-medium text-red-900 dark:text-red-100">
-              Confirmer le rejet ? Le pointage local sera supprimé immédiatement et la ligne du
-              Google Sheet le sera dès la prochaine synchronisation. Cette action est définitive.
+              Confirmer le rejet ? Ce pointage sera supprimé. Cette action est définitive.
             </p>
             <div className="mt-3 flex flex-wrap gap-3">
               <button
