@@ -368,6 +368,25 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, pointages) {
     if (ligne.surlignerArrivee) marquerRouge(numero, 5);
     if (ligne.surlignerDepart) marquerRouge(numero, 6);
   }
+
+  // Fusions verticales par bloc (même jour + matricule) pour les colonnes identité/total journée.
+  const groupesTouches = new Set(etat.lignes.filter(l => l.touche).map(l => l.cleJour));
+  const colonnesFusionnees = [0, 1, 2, 3, 4, 8];
+  for (const cle of groupesTouches) {
+    const groupe = etat.lignes.filter(l => l.cleJour === cle && l.numero);
+    if (groupe.length < 2) continue;
+    const numeros = groupe.map(l => l.numero).sort((a, b) => a - b);
+    const contigu = numeros.every((n, i) => i === 0 || n === numeros[i - 1] + 1);
+    if (!contigu) continue; // sécurité : ne pas fusionner par-dessus les lignes d'un autre bloc
+    const debut = numeros[0] - 1;
+    const fin = numeros[numeros.length - 1];
+    for (const col of colonnesFusionnees) {
+      misesEnPage.push({ unmergeCells: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 } } });
+      misesEnPage.push({ mergeCells: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, mergeType: "MERGE_ALL" } });
+      misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, cell: { userEnteredFormat: { verticalAlignment: "MIDDLE" } }, fields: "userEnteredFormat.verticalAlignment" } });
+    }
+  }
+
   if (aAjouter.length) await client.request({ url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT)}!A:${derniereColonne}:append`, method: "POST", params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" }, data: { values: aAjouter } });
   if (aModifier.length) await client.request({ url: `${urlClasseur(spreadsheetId)}/values:batchUpdate`, method: "POST", params: { valueInputOption: "USER_ENTERED" }, data: { valueInputOption: "USER_ENTERED", data: aModifier } });
   const requetes = [...misesEnPage, ...cellulesRouge];
