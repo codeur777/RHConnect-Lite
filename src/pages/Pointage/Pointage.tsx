@@ -380,13 +380,13 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     }
   }
 
-  /** Écriture du pointage puis synchronisation immédiate. */
+  /** Écriture du pointage puis synchronisation en arrière-plan. */
   async function finaliserPointage(
     attente: PointageEnAttente,
     methode: MethodePointage,
     photo?: string,
   ): Promise<void> {
-    setConsigne("Écriture du pointage…");
+    setConsigne("Enregistrement du pointage…");
     const resultat = await enregistrerPointage({
       utilisateurId: attente.employe.id,
       type: attente.type,
@@ -405,13 +405,12 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       /* La notification sera rattrapée à la prochaine lecture de la base. */
     }
 
-    const synchronisation = await synchroniserMaintenant({ declencheur: "pointage" });
-    informer(
-      synchronisation.ok
-        ? `${resultat.message} ${synchronisation.message}`
-        : `${resultat.message} Synchronisation différée : ${synchronisation.message}`,
-      "succes",
-    );
+    informer(resultat.message, "succes");
+
+    // Synchronisation en arrière-plan : ne pas bloquer l'utilisateur.
+    void synchroniserMaintenant({ declencheur: "pointage" })
+      .then(() => rafraichirFile().catch(() => undefined))
+      .catch(() => rafraichirFile().catch(() => undefined));
   }
 
   async function verifierEtEnregistrer(attente: PointageEnAttente, methode: Methode) {

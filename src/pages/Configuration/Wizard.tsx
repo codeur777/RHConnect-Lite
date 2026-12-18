@@ -23,12 +23,8 @@ import { query, transaction } from "../../lib/db";
 
 const ETAPES = ["Google Sheet", "Compte Admin"];
 const TYPES_SOCIETE: { valeur: TypeSociete; libelle: string; aide: string }[] = [
-  { valeur: "entreprise", libelle: "Entreprise", aide: "Postes créés manuellement." },
-  {
-    valeur: "universite",
-    libelle: "Université",
-    aide: "Crée automatiquement le poste « Enseignant » (arrivée/départ, sans horaire fixe).",
-  },
+  { valeur: "entreprise", libelle: "Entreprise", aide: "" },
+  { valeur: "universite", libelle: "Université", aide: "" },
 ];
 
 function Champ({
@@ -323,8 +319,7 @@ export default function Wizard() {
         <header className="mb-6">
           <h1 className="text-2xl font-bold">Configuration initiale</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Installation en deux étapes, sans code client : le Google Sheet puis le compte Admin.
-            Aucune donnée n'est enregistrée avant la validation finale.
+            Renseignez le Google Sheet puis créez le compte administrateur.
           </p>
         </header>
 
@@ -334,17 +329,10 @@ export default function Wizard() {
           <section className="space-y-5">
             <h2 className="text-lg font-semibold">Étape 1 — Google Sheet</h2>
             <div className="rounded-lg bg-blue-50 p-4 text-xs text-blue-900 dark:bg-blue-950 dark:text-blue-200">
-              Partagez ce classeur en <strong>Éditeur</strong> avec le compte de service qui lui est
-              attribué :
+              Partagez ce classeur en <strong>Éditeur</strong> avec ce compte de service :
               <code className="mt-1 block break-all font-mono">
-                {spreadsheetId
-                  ? configPublic?.compte_service || "lecture en cours…"
-                  : "saisissez d'abord le lien du classeur ci-dessous"}
+                id-presence-test@noted-tempo-466021-j0.iam.gserviceaccount.com
               </code>
-              <span className="mt-1 block">
-                Chaque classeur dispose de son propre compte : l'adresse ci-dessus est mise à jour
-                automatiquement dès que le lien est saisi.
-              </span>
               {configPublic?.compte_service === "non_configure" && (
                 <span className="mt-2 block font-medium text-red-700 dark:text-red-300">
                   Aucun compte de service n'est installé sur le serveur.
@@ -353,9 +341,7 @@ export default function Wizard() {
               {configPublic?.mode_test && (
                 <span className="mt-2 block rounded-lg bg-red-100 p-2 font-medium text-red-800 dark:bg-red-950 dark:text-red-200">
                   <AlertIcon className="mr-1 inline size-4" aria-hidden="true" />
-                  Mode test local actif : aucune ligne ne sera écrite dans votre classeur et aucun
-                  pointage ne sera marqué « synchronisé ». Installez la clé du compte de service et
-                  désactivez RHCL_SHEETS_TEST avant de pointer.
+                  Mode test actif : les pointages ne seront pas envoyés vers Google Sheets sur ce poste.
                 </span>
               )}
             </div>
@@ -364,7 +350,6 @@ export default function Wizard() {
               value={site}
               onChange={setSite}
               placeholder="Ex. : Siège Lomé, Agbalépédo"
-              hint="Une entreprise peut avoir plusieurs sites : indiquez le site de ce poste."
             />
             <label className="block">
               <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Type de société</span>
@@ -379,9 +364,11 @@ export default function Wizard() {
                   </option>
                 ))}
               </select>
-              <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
-                {TYPES_SOCIETE.find(type => type.valeur === typeSociete)?.aide}
-              </span>
+              {TYPES_SOCIETE.find(type => type.valeur === typeSociete)?.aide ? (
+                <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">
+                  {TYPES_SOCIETE.find(type => type.valeur === typeSociete)?.aide}
+                </span>
+              ) : null}
             </label>
             <Champ
               label="Lien ou identifiant du Google Sheet"
@@ -396,21 +383,14 @@ export default function Wizard() {
               placeholder="Sheet1"
             />
             <p className="-mt-3 text-xs text-gray-500 dark:text-gray-400">
-              Saisissez le nom de l’onglet en bas du classeur (par exemple <code>Sheet1</code>), pas
-              le nom du fichier. Le fichier est déjà identifié par le lien ou l’identifiant ci-dessus.
+              Saisissez le nom de l’onglet en bas du classeur (par exemple <code>Sheet1</code>).
             </p>
             <Champ
               label="Code d'activation"
               value={codeActivation}
               onChange={setCodeActivation}
               placeholder="XXXX-XXXX-XXXX"
-              hint="Code à 12 caractères fourni avec votre licence. Il est vérifié avec le classeur, dans un seul clic."
             />
-            {configPublic && (
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                Colonnes attendues (A:I) : {configPublic.colonnes.join(" | ")}
-              </p>
-            )}
             <div className="flex justify-end">
               <button
                 type="button"
@@ -433,10 +413,6 @@ export default function Wizard() {
         {etape === 2 && (
           <section className="space-y-5">
             <h2 className="text-lg font-semibold">Étape 2 — Compte Admin</h2>
-            <p className="text-sm text-gray-500 dark:text-gray-400">
-              L'Admin est la seule personne qui administrera ce poste. Il créera ensuite les
-              employés avec leur nom, leur e-mail et leur poste : aucun mot de passe employé.
-            </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Champ label="Nom" value={admin.nom} onChange={valeur => setAdmin({ ...admin, nom: valeur })} />
               <Champ
@@ -480,11 +456,7 @@ export default function Wizard() {
                   {activation.date_limite ? ` · date limite ${activation.date_limite}` : ""}.
                 </span>
               )}
-              {classeur?.typeSociete === "universite" && (
-                <span className="mt-1 block">
-                  Le poste « Enseignant » (arrivée/départ, sans horaire fixe) sera créé automatiquement.
-                </span>
-              )}
+
             </div>
             <div className="flex justify-between">
               <button
