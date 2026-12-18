@@ -218,8 +218,9 @@ function heuresTravaillees(arrivee, depart) {
   const debut = minutesHoraire(arrivee);
   const fin = minutesHoraire(depart);
   if (debut === null || fin === null) return "";
-  let duree = fin - debut;
-  if (duree < 0) duree += 24 * 60;
+  const duree = fin - debut;
+  // Durée négative = incohérence (départ avant arrivée) : ne pas inventer un total.
+  if (duree < 0) return "";
   return formatDuree(duree);
 }
 
