@@ -25,6 +25,7 @@ import { verifierEmpreinte, testerAgent } from "../../lib/empreinte";
 import { verifierAntiTriche } from "../../lib/etatPoste";
 import {
   enregistrerPointage,
+  preVerifierPointage,
   LIBELLES_POINTAGE,
   type MethodePointage,
   type TypePointage,
@@ -223,6 +224,12 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
       return true;
     }
 
+    const erreurOrdre = await preVerifierPointage(cible.id, typeEnAttente);
+    if (erreurOrdre) {
+      informer(erreurOrdre, "erreur");
+      return true;
+    }
+
     /* Badge identifié : la capture photo est obligatoire et le pointage reste
        un pointage « badge », à valider par l'Administrateur (comparaison avec
        la photo de référence). Aucune vérification biométrique ici. */
@@ -306,6 +313,11 @@ export default function Pointage({ kiosque = false }: { kiosque?: boolean }) {
     try {
       const antiTriche = await verifierAntiTriche();
       if (!antiTriche.ok) throw new Error(antiTriche.message);
+      const erreurOrdre = await preVerifierPointage(employe.id, type);
+      if (erreurOrdre) {
+        informer(erreurOrdre, "erreur");
+        return;
+      }
       setTypeEnAttente(type);
       setCaptureEnAttente({ type, employe });
     } catch (erreur) {

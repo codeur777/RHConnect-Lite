@@ -4,6 +4,7 @@ import ConfirmDialog from "../components/common/ConfirmDialog";
 import {
   BellIcon,
   BoxCubeIcon,
+  DocsIcon,
   GridIcon,
   HorizontaLDots,
   InfoIcon,
@@ -26,6 +27,7 @@ const ITEMS_ADMIN: NavItem[] = [
   { name: "Pointages", path: "/pointages", icon: <ListIcon /> },
   { name: "Notifications", path: "/notifications", icon: <BellIcon /> },
   { name: "Diagnostic", path: "/diagnostic", icon: <InfoIcon /> },
+  { name: "Aide", path: "/aide", icon: <DocsIcon /> },
   /* Paramètres reste volontairement en dernier, juste au-dessus de la déconnexion. */
   { name: "Paramètres", path: "/parametres", icon: <SettingsIcon /> },
 ];

@@ -165,16 +165,19 @@ async function routeTestSheets(request, env) {
   const jeton = String(request.headers.get(EN_TETE_JETON) || "").trim();
   if (!jetonValide(jeton)) return json({ erreur: "jeton_installation_invalide" }, 400);
 
-  const parametres = parametresClasseurValides(await lireCorps(request));
+  const corps = await lireCorps(request);
+  const parametres = parametresClasseurValides(corps);
   if (!parametres) return json({ erreur: "parametres_sheets_invalides" }, 400);
 
   try {
     const resultat = await testerClasseur(env, parametres);
-    await configurerInstallation(env, jeton, {
-      ...parametres,
-      /* Sans écriture réelle, on ne peut pas dater une connexion Google. */
-      prouverConnexion: !modeTestLocal(env),
-    });
+    if (corps?.enregistrer !== false) {
+      await configurerInstallation(env, jeton, {
+        ...parametres,
+        /* Sans écriture réelle, on ne peut pas dater une connexion Google. */
+        prouverConnexion: !modeTestLocal(env),
+      });
+    }
     return json(resultat);
   } catch (erreur) {
     await journaliser(

@@ -16,8 +16,8 @@ import {
   type QuotaEmployes,
 } from "../../lib/activation";
 import { reinitialiserBiometrie, listerEtatsBiometries } from "../../lib/biometrie";
-import { mettreAJourSite } from "../../lib/config";
-import { query } from "../../lib/db";
+import { extraireSpreadsheetId, mettreAJourSite, testerClasseur } from "../../lib/config";
+import { query, transaction } from "../../lib/db";
 import {
   enregistrerConfigurationAgent,
   lireConfigurationAgent,
@@ -79,6 +79,10 @@ export default function Parametres() {
   const [codeRenouvellement, setCodeRenouvellement] = useState("");
   const [occupeActivation, setOccupeActivation] = useState(false);
   const [occupeMaj, setOccupeMaj] = useState(false);
+  const [nouveauSheetUrl, setNouveauSheetUrl] = useState("");
+  const [nouveauSheetNom, setNouveauSheetNom] = useState("");
+  const [occupeSheet, setOccupeSheet] = useState(false);
+  const [confirmerSheet, setConfirmerSheet] = useState<{ spreadsheetId: string; sheetName: string } | null>(null);
 
   function notifier(texte: string) {
     if (/impossible|erreur|refus|échec|invalide/i.test(texte)) toast.erreur(texte);
@@ -190,6 +194,95 @@ export default function Parametres() {
       toast.erreur("Une erreur est survenue. Réessayez.");
     } finally {
       setOccupeSite(false);
+    }
+  }
+
+  async function testerNouveauSheet() {
+    if (!configuration) return;
+    const spreadsheetId = extraireSpreadsheetId(nouveauSheetUrl);
+    if (!spreadsheetId) {
+      toast.erreur("Lien ou identifiant de classeur invalide.");
+      return;
+    }
+    const sheetName = nouveauSheetNom.trim() || "Sheet1";
+    setOccupeSheet(true);
+    try {
+      const resultat = await testerClasseur(
+        {
+          spreadsheetId,
+          sheetName,
+          typeAppareil: "pc",
+          site: configuration.site ?? "",
+          typeSociete: configuration.type_societe === "universite" ? "universite" : "entreprise",
+          sheetUrl: nouveauSheetUrl.trim(),
+          compteService: "",
+        },
+        false,
+      );
+      if (!resultat.ok) {
+        toast.erreur(resultat.message);
+        return;
+      }
+      setConfirmerSheet({ spreadsheetId, sheetName });
+    } finally {
+      setOccupeSheet(false);
+    }
+  }
+
+  async function appliquerNouveauSheet() {
+    if (!confirmerSheet || !configuration) return;
+    const siteActuel = configuration.site ?? "";
+    const typeSociete = configuration.type_societe === "universite" ? "universite" : "entreprise";
+    setOccupeSheet(true);
+    try {
+      const resultat = await testerClasseur({
+        spreadsheetId: confirmerSheet.spreadsheetId,
+        sheetName: confirmerSheet.sheetName,
+        typeAppareil: "pc",
+        site: siteActuel,
+        typeSociete,
+        sheetUrl: nouveauSheetUrl.trim(),
+        compteService: "",
+      });
+      if (!resultat.ok) {
+        toast.erreur(resultat.message);
+        return;
+      }
+      await transaction([
+        {
+          sql: "UPDATE configuration SET spreadsheet_id = ?, sheet_name = ?",
+          bind: [confirmerSheet.spreadsheetId, confirmerSheet.sheetName],
+        },
+        { sql: "DELETE FROM sync_queue", bind: [] },
+        { sql: "DELETE FROM validation_queue", bind: [] },
+        {
+          sql: "UPDATE pointages SET sheet_ligne_id = NULL, statut_sync = 'sync', synced_at = NULL, dernier_erreur = ''",
+          bind: [],
+        },
+        {
+          sql: `INSERT INTO journal (id, action, cible, detail, date) VALUES (?, 'changement_sheet', ?, ?, ?)`,
+          bind: [
+            globalThis.crypto.randomUUID(),
+            confirmerSheet.spreadsheetId,
+            `Nouveau classeur configuré (${confirmerSheet.sheetName}). Synchronisation repartie de zéro.`,
+            new Date().toISOString(),
+          ],
+        },
+      ]);
+      setConfiguration(etat =>
+        etat
+          ? { ...etat, spreadsheet_id: confirmerSheet.spreadsheetId, sheet_name: confirmerSheet.sheetName }
+          : etat,
+      );
+      setConfirmerSheet(null);
+      setNouveauSheetUrl("");
+      setNouveauSheetNom("");
+      toast.succes("Nouveau Google Sheet enregistré. La synchronisation repartira de zéro.");
+      await actualiser();
+    } catch {
+      toast.erreur("Impossible d'enregistrer le nouveau classeur.");
+    } finally {
+      setOccupeSheet(false);
     }
   }
 
@@ -336,6 +429,43 @@ export default function Parametres() {
             <p className="mt-4 text-xs text-gray-500 dark:text-gray-400">
               Les pointages sont envoyés automatiquement vers le Google Sheet configuré pour ce poste.
             </p>
+
+            <div className="mt-6 border-t border-gray-200 pt-5 dark:border-gray-800">
+              <h3 className="text-sm font-semibold text-gray-900 dark:text-white">Changer le Google Sheet</h3>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Testez le nouveau classeur avant de l&apos;enregistrer. Les données du nouveau classeur repartiront de zéro (les pointages déjà enregistrés sur ce poste ne seront pas renvoyés).
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <label className="text-sm sm:col-span-2">
+                  <span className="font-medium text-gray-700 dark:text-gray-200">Lien ou identifiant du classeur</span>
+                  <input
+                    value={nouveauSheetUrl}
+                    onChange={e => setNouveauSheetUrl(e.target.value)}
+                    placeholder="https://docs.google.com/spreadsheets/d/..."
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                  />
+                </label>
+                <label className="text-sm">
+                  <span className="font-medium text-gray-700 dark:text-gray-200">Nom de la feuille (onglet)</span>
+                  <input
+                    value={nouveauSheetNom}
+                    onChange={e => setNouveauSheetNom(e.target.value)}
+                    placeholder="Sheet1"
+                    className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                  />
+                </label>
+              </div>
+              <div className="mt-3">
+                <button
+                  type="button"
+                  onClick={testerNouveauSheet}
+                  disabled={occupeSheet || !configuration}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+                >
+                  {occupeSheet ? "Vérification..." : "Tester le classeur"}
+                </button>
+              </div>
+            </div>
           </section>
 
           <section className="rounded-2xl bg-white p-6 shadow-sm dark:bg-gray-900">
@@ -632,6 +762,18 @@ export default function Parametres() {
         confirmation="Réinitialiser"
         onConfirmer={reinitialiser}
         onAnnuler={() => setEmployeAReinitialiser(null)}
+      />
+      <ConfirmDialog
+        ouvert={confirmerSheet !== null}
+        titre="Changer le Google Sheet"
+        message={
+          confirmerSheet
+            ? `Confirmer le changement vers le classeur "${confirmerSheet.spreadsheetId}" (onglet "${confirmerSheet.sheetName}") ? Les données du nouveau classeur repartiront de zéro. Les pointages déjà enregistrés sur ce poste ne seront pas renvoyés automatiquement.`
+            : ""
+        }
+        confirmation="Confirmer le changement"
+        onConfirmer={appliquerNouveauSheet}
+        onAnnuler={() => setConfirmerSheet(null)}
       />
     </div>
   );

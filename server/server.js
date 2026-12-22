@@ -165,11 +165,13 @@ app.post("/api/sheets/test", antiForceBrute, async (requete, reponse) => {
 
   try {
     const resultat = await testerClasseur(parametres);
-    configurerInstallation(jeton, {
-      ...parametres,
-      /* Sans écriture réelle, on ne peut pas dater une connexion Google. */
-      prouverConnexion: !modeTestLocal(),
-    });
+    if (requete.body?.enregistrer !== false) {
+      configurerInstallation(jeton, {
+        ...parametres,
+        /* Sans écriture réelle, on ne peut pas dater une connexion Google. */
+        prouverConnexion: !modeTestLocal(),
+      });
+    }
     reponse.json(resultat);
   } catch (erreur) {
     journaliser("sheets_test_echec", parametres.spreadsheetId, String(erreur.message || erreur));

@@ -8,6 +8,7 @@ import TableauBord from "./pages/Administration/TableauBord";
 import Employes from "./pages/Administration/Employes";
 import ListeEmployes from "./pages/Administration/ListeEmployes";
 import Parametres from "./pages/Administration/Parametres";
+import Aide from "./pages/Administration/Aide";
 import Postes from "./pages/Administration/Postes";
 import ListePostes from "./pages/Administration/ListePostes";
 import Pointages from "./pages/Administration/Pointages";
@@ -43,6 +44,7 @@ export default function App() {
                 <Route path="/postes/liste" element={<ListePostes />} />
                 <Route path="/pointages" element={<Pointages />} />
                 <Route path="/notifications" element={<Notifications />} />
+              <Route path="/aide" element={<Aide />} />
               </Route>
             </Route>
           </Route>

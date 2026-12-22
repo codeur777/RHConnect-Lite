@@ -46,9 +46,11 @@ export async function lireConfigPublique(spreadsheetId = ""): Promise<CompteServ
   return (await reponse.json()) as CompteServicePublic;
 }
 
-/** Vérifie réellement l'accès en écriture au classeur via le proxy serveur. */
+/** Vérifie réellement l'accès en écriture au classeur via le proxy serveur.
+ *  `enregistrer = false` permet de tester sans modifier l'installation en cours. */
 export async function testerClasseur(
   classeur: InformationsClasseur,
+  enregistrer = true,
 ): Promise<{ ok: boolean; message: string }> {
   try {
     const reponse = await fetch("/api/sheets/test", {
@@ -58,6 +60,7 @@ export async function testerClasseur(
         spreadsheet_id: classeur.spreadsheetId,
         sheet_name: classeur.sheetName,
         type_appareil: classeur.typeAppareil,
+        enregistrer,
       }),
     });
     const corps = (await reponse.json().catch(() => ({}))) as {

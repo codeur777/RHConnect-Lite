@@ -52,6 +52,60 @@ export interface ResultatPointage {
 }
 
 /**
+ * Pré-vérification (UX) : contrôle l'ordre avant une étape lourde (ex. capture photo badge).
+ * La vérification finale reste faite dans enregistrerPointage().
+ */
+export async function preVerifierPointage(
+  utilisateurId: string,
+  type: TypePointage,
+): Promise<string | null> {
+  if (!utilisateurId || !LIBELLES_POINTAGE[type]) return "Pointage invalide.";
+  const employes = await query<{
+    nom: string;
+    prenom: string;
+    poste_libelle: string | null;
+    poste_mode: string | null;
+  }>(
+    `SELECT u.nom, u.prenom, p.libelle AS poste_libelle, COALESCE(p.mode, 'standard') AS poste_mode
+       FROM utilisateurs u
+       LEFT JOIN postes p ON p.id = u.poste_id
+      WHERE u.id = ?
+      LIMIT 1`,
+    [utilisateurId],
+  );
+  const employe = employes[0];
+  if (!employe) return "Employé introuvable.";
+  const modeFlexible = employe.poste_mode === "flexible";
+  const nomComplet = `${employe.prenom} ${employe.nom}`.trim();
+  if (modeFlexible && (type === "pause" || type === "reprise")) {
+    return `${nomComplet} ne peut pas enregistrer de ${LIBELLES_POINTAGE[type].toLowerCase()} : son poste « ${employe.poste_libelle?.trim() || "flexible"} » est flexible (arrivée et départ uniquement).`;
+  }
+  const maintenant = new Date().toISOString();
+  const jour = await query<{ type: string }>(
+    `SELECT type FROM pointages
+      WHERE utilisateur_id = ?
+        AND date(detected_at, 'localtime') = date(?, 'localtime')
+      ORDER BY detected_at ASC, rowid ASC`,
+    [utilisateurId, maintenant],
+  );
+  const erreurOrdre = verifierOrdrePointage(modeFlexible, jour.map(ligne => ligne.type), type);
+  if (erreurOrdre) return erreurOrdre;
+  if (!modeFlexible) {
+    const doublons = await query<{ id: string }>(
+      `SELECT id FROM pointages
+        WHERE utilisateur_id = ? AND type = ?
+          AND date(detected_at, 'localtime') = date(?, 'localtime')
+        LIMIT 1`,
+      [utilisateurId, type, maintenant],
+    );
+    if (doublons.length) {
+      return `Vous avez déjà enregistré votre ${LIBELLES_POINTAGE[type].toLowerCase()} aujourd'hui.`;
+    }
+  }
+  return null;
+}
+
+/**
  * Un seul pointage = une seule transaction SQLite : ligne `pointages`, file
  * `sync_queue`, compteur anti-triche et journal d'audit. Aucune écriture si le
  * contrôle anti-triche échoue.
