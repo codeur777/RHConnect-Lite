@@ -335,8 +335,8 @@ async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
         {
           updateDimensionProperties: {
             range: { sheetId, dimension: "COLUMNS", startIndex: COLONNE_MASQUEE_JOURNAL, endIndex: COLONNES.length },
-            properties: { hiddenByDefault: true },
-            fields: "hiddenByDefault",
+            properties: { hiddenByUser: true },
+            fields: "hiddenByUser",
           },
         },
       ],
@@ -577,8 +577,8 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
     {
       updateDimensionProperties: {
         range: { sheetId, dimension: "COLUMNS", startIndex: COLONNE_SIGNATURE_ENSEIGNANT, endIndex: nbCols },
-        properties: { hiddenByDefault: true },
-        fields: "hiddenByDefault",
+        properties: { hiddenByUser: true },
+        fields: "hiddenByUser",
       },
     },
   );
