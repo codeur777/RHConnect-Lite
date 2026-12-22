@@ -412,35 +412,14 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
   const lecture = await client.request({ url: `${urlSynth}!A2:${derniereColonne}5000`, method: "GET" });
   const ancienDernier = (lecture.data?.values || []).length + 1;
 
-  /* Dissoudre les fusions existantes avant de réécrire les lignes. */
-  const preparation = (onglet.mergedCells || []).map(range => ({ unmergeCells: { range } }));
-  preparation.push(
-    { updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } },
-    {
-      repeatCell: {
-        range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: nbCols },
-        cell: {
-          userEnteredFormat: {
-            backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 },
-            textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } },
-          },
-        },
-        fields: "userEnteredFormat(backgroundColor,textFormat)",
-      },
-    },
-    {
-      updateDimensionProperties: {
-        range: { sheetId, dimension: "COLUMNS", startIndex: COLONNE_SIGNATURE_ENSEIGNANT, endIndex: nbCols },
-        properties: { hiddenByUser: true },
-        fields: "hiddenByUser",
-      },
-    },
-  );
-  if (!onglet.basicFilter) {
-    preparation.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } } } });
-  }
-  if (preparation.length) {
-    await client.request({ url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: preparation } });
+  /* Dissoudre les fusions existantes avant de réécrire les lignes (cosmétique). */
+  try {
+    const preparation = (onglet.mergedCells || []).map(range => ({ unmergeCells: { range } }));
+    if (preparation.length) {
+      await client.request({ url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: preparation } });
+    }
+  } catch (erreur) {
+    journaliser("synthese_enseignant_unmerge_echec", spreadsheetId, String(erreur.message || erreur));
   }
 
   await client.request({
@@ -467,49 +446,78 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
     });
   }
 
-  const misesEnPage = [];
-  if (toutesLignes.length) {
-    misesEnPage.push({
+  /* Mise en forme (non bloquante pour les données). */
+  try {
+    const misesEnPage = [
+      { updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } },
+      {
+        repeatCell: {
+          range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: nbCols },
+          cell: {
+            userEnteredFormat: {
+              backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 },
+              textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } },
+            },
+          },
+          fields: "userEnteredFormat(backgroundColor,textFormat)",
+        },
+      },
+      {
+        updateDimensionProperties: {
+          range: { sheetId, dimension: "COLUMNS", startIndex: COLONNE_SIGNATURE_ENSEIGNANT, endIndex: nbCols },
+          properties: { hiddenByUser: true },
+          fields: "hiddenByUser",
+        },
+      },
+    ];
+    if (!onglet.basicFilter) {
+      misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } } } });
+    }
+    if (toutesLignes.length) {
+      misesEnPage.push({
+        repeatCell: {
+          range: { sheetId, startRowIndex: 1, endRowIndex: toutesLignes.length + 1, startColumnIndex: 5, endColumnIndex: 7 },
+          cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } },
+          fields: "userEnteredFormat.backgroundColor",
+        },
+      });
+    }
+    const marquerRouge = (ligne, index) => misesEnPage.push({
       repeatCell: {
-        range: { sheetId, startRowIndex: 1, endRowIndex: toutesLignes.length + 1, startColumnIndex: 5, endColumnIndex: 7 },
-        cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } },
-        fields: "userEnteredFormat.backgroundColor",
+        range: { sheetId, startRowIndex: ligne - 1, endRowIndex: ligne, startColumnIndex: index, endColumnIndex: index + 1 },
+        cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 0.82, blue: 0.82 }, textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } } } },
+        fields: "userEnteredFormat(backgroundColor,textFormat)",
       },
     });
-  }
-  const marquerRouge = (ligne, index) => misesEnPage.push({
-    repeatCell: {
-      range: { sheetId, startRowIndex: ligne - 1, endRowIndex: ligne, startColumnIndex: index, endColumnIndex: index + 1 },
-      cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 0.82, blue: 0.82 }, textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } } } },
-      fields: "userEnteredFormat(backgroundColor,textFormat)",
-    },
-  });
-  etat.lignes.forEach((ligne, index) => {
-    const numero = index + 2;
-    if (ligne.surlignerArrivee) marquerRouge(numero, 5);
-    if (ligne.surlignerDepart) marquerRouge(numero, 6);
-  });
+    etat.lignes.forEach((ligne, index) => {
+      const numero = index + 2;
+      if (ligne.surlignerArrivee) marquerRouge(numero, 5);
+      if (ligne.surlignerDepart) marquerRouge(numero, 6);
+    });
 
-  /* Fusions verticales par bloc contigu (même jour + matricule). */
-  const colonnesFusionnees = [0, 1, 2, 3, 4, 8];
-  const groupes = new Map();
-  etat.lignes.forEach((ligne, index) => {
-    if (!groupes.has(ligne.cleJour)) groupes.set(ligne.cleJour, []);
-    groupes.get(ligne.cleJour).push(index + 2);
-  });
-  for (const numeros of groupes.values()) {
-    if (numeros.length < 2) continue;
-    const contigu = numeros.every((n, i) => i === 0 || n === numeros[i - 1] + 1);
-    if (!contigu) continue;
-    const debut = numeros[0] - 1;
-    const fin = numeros[numeros.length - 1];
-    for (const col of colonnesFusionnees) {
-      misesEnPage.push({ mergeCells: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, mergeType: "MERGE_ALL" } });
-      misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, cell: { userEnteredFormat: { verticalAlignment: "MIDDLE" } }, fields: "userEnteredFormat.verticalAlignment" } });
+    /* Fusions verticales par bloc contigu (même jour + matricule). */
+    const colonnesFusionnees = [0, 1, 2, 3, 4, 8];
+    const groupes = new Map();
+    etat.lignes.forEach((ligne, index) => {
+      if (!groupes.has(ligne.cleJour)) groupes.set(ligne.cleJour, []);
+      groupes.get(ligne.cleJour).push(index + 2);
+    });
+    for (const numeros of groupes.values()) {
+      if (numeros.length < 2) continue;
+      const contigu = numeros.every((n, i) => i === 0 || n === numeros[i - 1] + 1);
+      if (!contigu) continue;
+      const debut = numeros[0] - 1;
+      const fin = numeros[numeros.length - 1];
+      for (const col of colonnesFusionnees) {
+        misesEnPage.push({ mergeCells: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, mergeType: "MERGE_ALL" } });
+        misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, cell: { userEnteredFormat: { verticalAlignment: "MIDDLE" } }, fields: "userEnteredFormat.verticalAlignment" } });
+      }
     }
-  }
-  if (misesEnPage.length) {
-    await client.request({ url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: misesEnPage } });
+    if (misesEnPage.length) {
+      await client.request({ url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: misesEnPage } });
+    }
+  } catch (erreur) {
+    journaliser("synthese_enseignant_format_echec", spreadsheetId, String(erreur.message || erreur));
   }
   return { ok: true, lignes: toutesLignes.length };
 }
