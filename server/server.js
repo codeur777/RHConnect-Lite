@@ -336,6 +336,10 @@ app.post("/api/pointages", antiForceBrute, async (requete, reponse) => {
         pointage.id,
         maintenant,
         sansFormule(pointage.site || ""),
+        pointage.poste_mode === "flexible" ? "flexible" : "standard",
+        pointage.statut_validation === "a_valider" ? "a_valider" : "",
+        String(pointage.date_local || ""),
+        String(pointage.heure_locale || ""),
       ]);
       const resultat = await ecrireLignes({
         spreadsheetId: installation.spreadsheet_id,

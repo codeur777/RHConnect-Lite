@@ -14,7 +14,16 @@ export const COLONNES = [
   "ID",
   "Synchronisé le",
   "Site",
+  /* Colonnes masquées : le journal devient la source de vérité signée de la
+     synthèse flexible (mode du poste, validation, date/heure locales exactes). */
+  "Mode poste",
+  "Validation",
+  "Date locale",
+  "Heure locale",
 ];
+
+/** Index de la première colonne masquée du journal (J). */
+export const COLONNE_MASQUEE_JOURNAL = 9;
 
 /** Ancien nom (rétrocompatibilité) : remplacé par Synthèse Employé. */
 export const NOM_SYNTHESE_LEGACY = "Synthèse";
@@ -46,7 +55,10 @@ export const COLONNES_SYNTHESE = [
   "Site",
 ];
 
-/** Structure enseignant (flexible) : une ligne par paire arrivée/départ. */
+/** Structure enseignant (flexible) : une ligne par paire arrivée/départ.
+ *  Les colonnes K:N (masquées dans l'onglet) signent chaque ligne avec l'ID et
+ *  l'horodatage exact des pointages qui l'ont produite : chaque pointage reste
+ *  attaché à sa propre ligne, quel que soit l'ordre des lots de synchronisation. */
 export const COLONNES_SYNTHESE_ENSEIGNANT = [
   "Date",
   "Matricule",
@@ -58,7 +70,14 @@ export const COLONNES_SYNTHESE_ENSEIGNANT = [
   "Total heures (ligne)",
   "Total heures journée",
   "Méthodes",
+  "ID Arrivée",
+  "ID Départ",
+  "Horodatage Arrivée",
+  "Horodatage Départ",
 ];
+
+/** Index de la première colonne de signature masquée (K). */
+export const COLONNE_SIGNATURE_ENSEIGNANT = 10;
 
 const INDEX_HEURE = { arrivee: 3, pause: 4, reprise: 5, depart: 6 };
 const LIBELLES_TYPE = { arrivee: "Arrivée", pause: "Pause", reprise: "Reprise", depart: "Départ" };
@@ -209,9 +228,15 @@ export function cleSyntheseFlexible(pointage) {
 function ajouterMethode(ligne, pointage, indexMethodes = 15) {
   const methodes = String(ligne[indexMethodes] || "");
   const nouvelle = `${LIBELLES_TYPE[pointage.type] || pointage.type} : ${pointage.methode}`;
-  if (!methodes.split(";").some(partie => partie.trim() === nouvelle)) {
-    ligne[indexMethodes] = methodes ? `${methodes}; ${nouvelle}` : nouvelle;
-  }
+  const connues = new Set(methodes.split(";").map(partie => partie.trim()).filter(Boolean));
+  connues.add(nouvelle);
+  /* Ordre canonique : le résultat ne dépend jamais de l'ordre des lots reçus. */
+  const ordre = Object.values(LIBELLES_TYPE);
+  ligne[indexMethodes] = [...connues].sort((a, b) => {
+    const pa = ordre.findIndex(libelle => a.startsWith(`${libelle} : `));
+    const pb = ordre.findIndex(libelle => b.startsWith(`${libelle} : `));
+    return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb) || a.localeCompare(b);
+  }).join("; ");
 }
 
 function heuresTravaillees(arrivee, depart) {
@@ -297,11 +322,72 @@ function ligneEnseignantPourEtat(etat, cleJour, valeurs) {
   };
 }
 
+function idPointage(pointage) {
+  return String(pointage?.id || "").trim();
+}
+
+function horodatagePointage(pointage) {
+  return String(pointage?.horodatage || "").trim();
+}
+
+/** Ordre total déterministe : horodatage exact (UTC ISO) puis ID du pointage. */
+export function comparerPointagesChronologiquement(a, b) {
+  const ta = horodatagePointage(a);
+  const tb = horodatagePointage(b);
+  if (ta !== tb) return ta < tb ? -1 : 1;
+  return idPointage(a).localeCompare(idPointage(b));
+}
+
 /**
- * Applique un pointage enseignant (flexible) à l'état :
- * - une arrivée sans départ précédent ouvre une nouvelle ligne ;
- * - une nouvelle arrivée clôture l'arrivée encore ouverte en « Non-marqué » ;
- * - un départ clôture l'arrivée ouverte la plus récente.
+ * Reconstruit les pointages flexibles à partir du journal A:K du classeur.
+ * Chaque ligne porte son ID (G), son horodatage exact (A), son mode (J) et son
+ * état de validation (K) : la synthèse enseignant est une projection pure de ce
+ * journal triée par horodatage, indépendante de l'ordre des lots reçus.
+ * `postesFlexibles` sert uniquement de repli pour les lignes antérieures à J.
+ */
+export function pointagesDepuisJournal(lignesJournal, postesFlexibles = new Set()) {
+  const resultat = [];
+  const vus = new Set();
+  for (const valeurs of lignesJournal) {
+    const horodatage = String(valeurs?.[0] || "").trim();
+    const poste = String(valeurs?.[1] || "").trim();
+    const type = String(valeurs?.[2] || "").trim().toLowerCase();
+    const mode = String(valeurs?.[9] || "").trim();
+    const validation = String(valeurs?.[10] || "").trim();
+    const id = String(valeurs?.[6] || "").trim();
+    if (!horodatage || !["arrivee", "depart"].includes(type)) continue;
+    if (validation === "a_valider") continue;
+    if (mode !== "flexible" && (mode || !postesFlexibles.has(poste))) continue;
+    if (id && vus.has(id)) continue;
+    if (id) vus.add(id);
+    const identite = String(valeurs?.[4] || "");
+    const parties = identite.split(" — ");
+    resultat.push({
+      id,
+      horodatage,
+      date_local: String(valeurs?.[11] || "").trim() || horodatage.slice(0, 10),
+      heure_locale: String(valeurs?.[12] || "").trim() || horodatage.slice(11, 16),
+      type,
+      methode: String(valeurs?.[3] || "").trim(),
+      identite,
+      matricule: parties[0]?.trim() || identite,
+      employe: parties[1]?.trim() || identite,
+      poste,
+      site: String(valeurs?.[8] || "").trim(),
+      poste_mode: "flexible",
+    });
+  }
+  return resultat.sort(comparerPointagesChronologiquement);
+}
+
+/**
+ * Applique un pointage enseignant (flexible) à l'état. Chaque ligne est signée
+ * par l'ID et l'horodatage exact du pointage d'arrivée et/ou de départ :
+ * - rejouer un pointage déjà signé ne crée jamais de ligne ni ne décale rien ;
+ * - un départ ferme l'arrivée ouverte la plus récente d'horodatage <= au sien ;
+ * - un départ arrivé avant son arrivée crée une ligne en attente signée par son
+ *   ID, que l'arrivée retrouvera même si elle est synchronisée plus tard ;
+ * - une nouvelle arrivée ne clôture que les arrivées ouvertes antérieures.
  * Les totaux de journée sont recalculés pour les journées touchées.
  */
 export function appliquerPointageEnseignant(etat, pointage) {
@@ -314,91 +400,144 @@ export function appliquerPointageEnseignant(etat, pointage) {
   const poste = pointage.poste || "";
   const site = pointage.site || "";
   const cleJour = cleJourEnseignant(date, matricule);
+  const id = idPointage(pointage);
+  const ts = horodatagePointage(pointage);
 
   const correspond = ligne => ligne.cleJour === cleJour;
+  const actualiserMeta = ligne => {
+    ligne.valeurs[2] = identite || ligne.valeurs[2];
+    ligne.valeurs[3] = poste || ligne.valeurs[3];
+    ligne.valeurs[4] = site || ligne.valeurs[4];
+    ligne.touche = true;
+  };
 
   let touche = null;
 
   if (pointage.type === "arrivee") {
-    /* Rejeu d'une arrivée déjà écrite : simple mise à jour des métadonnées. */
-    const existante = etat.lignes.find(
-      ligne => correspond(ligne) && normaliserHeure(ligne.valeurs[5]) === heure,
-    );
-    if (existante) {
-      existante.valeurs[2] = identite || existante.valeurs[2];
-      existante.valeurs[3] = poste || existante.valeurs[3];
-      existante.valeurs[4] = site || existante.valeurs[4];
-      ajouterMethode(existante.valeurs, pointage, 9);
-      existante.touche = true;
-      touche = existante;
-    } else {
-      /* Nouvelle arrivée : clôture l'arrivée encore ouverte de la même journée. */
-      for (const ligne of etat.lignes) {
-        if (!correspond(ligne)) continue;
-        if (normaliserHeure(ligne.valeurs[6])) continue;
-        ligne.valeurs[6] = NON_MARQUE;
-        ligne.valeurs[7] = "";
-        ligne.surlignerDepart = true;
-        ligne.touche = true;
+    /* Rejeu d'une arrivée déjà signée : simple mise à jour des métadonnées. */
+    if (id) {
+      const signee = etat.lignes.find(ligne => correspond(ligne) && ligne.valeurs[10] === id);
+      if (signee) {
+        actualiserMeta(signee);
+        ajouterMethode(signee.valeurs, pointage, 9);
+        recalculerTotalJourneeEnseignant(etat, cleJour);
+        return signee;
       }
-
-      const valeurs = ligneVideEnseignant();
-      valeurs[0] = date;
-      valeurs[1] = matricule;
-      valeurs[2] = identite;
-      valeurs[3] = poste;
-      valeurs[4] = site;
-      valeurs[5] = heure;
-      ajouterMethode(valeurs, pointage, 9);
-      const ligne = ligneEnseignantPourEtat(etat, cleJour, valeurs);
-      etat.lignes.push(ligne);
-      touche = ligne;
     }
+
+    /* Départ reçu avant son arrivée : l'arrivée se rattache à CE départ
+       (le plus proche postérieur), jamais à une autre paire. */
+    if (ts) {
+      const enAttente = etat.lignes
+        .filter(
+          ligne =>
+            correspond(ligne) &&
+            !ligne.valeurs[10] &&
+            ligne.valeurs[11] &&
+            String(ligne.valeurs[13] || "") > ts,
+        )
+        .sort((a, b) =>
+          String(a.valeurs[13] || "").localeCompare(String(b.valeurs[13] || "")),
+        )[0];
+      if (enAttente) {
+        enAttente.valeurs[5] = heure;
+        enAttente.valeurs[10] = id;
+        enAttente.valeurs[12] = ts;
+        enAttente.valeurs[7] = heuresTravaillees(heure, enAttente.valeurs[6]);
+        enAttente.surlignerArrivee = false;
+        enAttente.touche = true;
+        actualiserMeta(enAttente);
+        ajouterMethode(enAttente.valeurs, pointage, 9);
+        recalculerTotalJourneeEnseignant(etat, cleJour);
+        return enAttente;
+      }
+    }
+
+    /* Nouvelle arrivée : clôture uniquement les arrivées ouvertes antérieures.
+       Une arrivée postérieure (reçue dans un lot plus tôt) reste ouverte. */
+    for (const ligne of etat.lignes) {
+      if (!correspond(ligne)) continue;
+      if (normaliserHeure(ligne.valeurs[6])) continue;
+      const debut = String(ligne.valeurs[12] || "");
+      if (ts && debut && debut >= ts) continue;
+      ligne.valeurs[6] = NON_MARQUE;
+      ligne.valeurs[7] = "";
+      ligne.valeurs[11] = "";
+      ligne.valeurs[13] = "";
+      ligne.surlignerDepart = true;
+      ligne.touche = true;
+    }
+
+    const valeurs = ligneVideEnseignant();
+    valeurs[0] = date;
+    valeurs[1] = matricule;
+    valeurs[2] = identite;
+    valeurs[3] = poste;
+    valeurs[4] = site;
+    valeurs[5] = heure;
+    valeurs[10] = id;
+    valeurs[12] = ts;
+    ajouterMethode(valeurs, pointage, 9);
+    touche = ligneEnseignantPourEtat(etat, cleJour, valeurs);
+    etat.lignes.push(touche);
   } else if (pointage.type === "depart") {
-    /* Ferme l'arrivée ouverte la plus récente (heure d'arrivée la plus tardive). */
+    /* Rejeu d'un départ déjà signé : simple mise à jour des métadonnées. */
+    if (id) {
+      const signee = etat.lignes.find(ligne => correspond(ligne) && ligne.valeurs[11] === id);
+      if (signee) {
+        actualiserMeta(signee);
+        ajouterMethode(signee.valeurs, pointage, 9);
+        recalculerTotalJourneeEnseignant(etat, cleJour);
+        return signee;
+      }
+    }
+
+    /* Ferme l'arrivée ouverte la plus récente dont l'horodatage précède ce départ. */
     let ouverte = null;
     for (const ligne of etat.lignes) {
       if (!correspond(ligne)) continue;
       if (normaliserHeure(ligne.valeurs[6])) continue;
-      if (!ouverte || normaliserHeure(ligne.valeurs[5]) > normaliserHeure(ouverte.valeurs[5])) {
+      const debut = String(ligne.valeurs[12] || "");
+      if (ts && debut && debut > ts) continue;
+      if (
+        !ouverte ||
+        debut > String(ouverte.valeurs[12] || "") ||
+        (!debut && String(ouverte.valeurs[12] || ""))
+      ) {
         ouverte = ligne;
       }
     }
 
     if (ouverte) {
       ouverte.valeurs[6] = heure;
+      ouverte.valeurs[11] = id;
+      ouverte.valeurs[13] = ts;
       ouverte.valeurs[7] = heuresTravaillees(ouverte.valeurs[5], heure);
-      ouverte.valeurs[4] = site || ouverte.valeurs[4];
-      ajouterMethode(ouverte.valeurs, pointage, 9);
+      ouverte.surlignerDepart = false;
       ouverte.touche = true;
-      touche = ouverte;
-    } else {
-      /* Rejeu d'un départ déjà écrit au même horaire : rien à ajouter. */
-      const deja = etat.lignes.find(
-        ligne => correspond(ligne) && normaliserHeure(ligne.valeurs[6]) === heure,
-      );
-      if (deja) {
-        ajouterMethode(deja.valeurs, pointage, 9);
-        deja.touche = true;
-        touche = deja;
-      } else {
-        /* Départ sans arrivée connue : ligne ouverte avec arrivée « Non-marqué ». */
-        const valeurs = ligneVideEnseignant();
-        valeurs[0] = date;
-        valeurs[1] = matricule;
-        valeurs[2] = identite;
-        valeurs[3] = poste;
-        valeurs[4] = site;
-        valeurs[5] = NON_MARQUE;
-        valeurs[6] = heure;
-        valeurs[7] = "";
-        ajouterMethode(valeurs, pointage, 9);
-        const ligne = ligneEnseignantPourEtat(etat, cleJour, valeurs);
-        ligne.surlignerArrivee = true;
-        etat.lignes.push(ligne);
-        touche = ligne;
-      }
+      actualiserMeta(ouverte);
+      ajouterMethode(ouverte.valeurs, pointage, 9);
+      recalculerTotalJourneeEnseignant(etat, cleJour);
+      return ouverte;
     }
+
+    /* Départ sans arrivée connue : ligne en attente signée par l'ID du départ.
+       L'arrivée correspondante viendra s'y rattacher, même synchronisée après. */
+    const valeurs = ligneVideEnseignant();
+    valeurs[0] = date;
+    valeurs[1] = matricule;
+    valeurs[2] = identite;
+    valeurs[3] = poste;
+    valeurs[4] = site;
+    valeurs[5] = NON_MARQUE;
+    valeurs[6] = heure;
+    valeurs[7] = "";
+    valeurs[11] = id;
+    valeurs[13] = ts;
+    ajouterMethode(valeurs, pointage, 9);
+    touche = ligneEnseignantPourEtat(etat, cleJour, valeurs);
+    touche.surlignerArrivee = true;
+    etat.lignes.push(touche);
   } else {
     return null;
   }

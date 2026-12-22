@@ -2,7 +2,7 @@
  * Client Google Sheets du Worker Cloudflare.
  *
  * Même contrat que `server/sheets.js` :
- *   - l'onglet configuré reçoit le journal A:I (poste et site inclus) ;
+ *   - l'onglet configuré reçoit le journal A:M (poste, site et signature masquée) ;
  *   - l'onglet « Synthèse » reçoit une ligne par employé et par jour, avec les
  *     heures, les retards, le total et les heures travaillées ;
  *   - la clé du compte de service n'est jamais envoyée au navigateur et reste
@@ -13,9 +13,11 @@
  */
 
 import {
+  COLONNE_MASQUEE_JOURNAL,
   COLONNES,
   COLONNES_SYNTHESE,
   COLONNES_SYNTHESE_ENSEIGNANT,
+  COLONNE_SIGNATURE_ENSEIGNANT,
   NOM_SYNTHESE_EMPLOYE,
   NOM_SYNTHESE_ENSEIGNANT,
   NOM_SYNTHESE_LEGACY,
@@ -26,6 +28,7 @@ import {
   estPointageFlexible,
   migrerLigneSynthese,
   normaliserHeure,
+  pointagesDepuisJournal,
   sansFormule,
 } from "../server/sheets-core.js";
 import {
@@ -270,13 +273,13 @@ async function obtenirOnglet(client, spreadsheetId, sheetName) {
 }
 
 /**
- * Garantit la présence de la ligne d'en-tête A:I. Si l'onglet contient déjà
- * des pointages sans en-tête, une ligne est insérée en haut pour ne rien
- * écraser ; les données existantes sont conservées et décalées d'une ligne.
+ * Garantit la présence de la ligne d'en-tête A:M (J:M masquées). Si l'onglet
+ * contient déjà des pointages sans en-tête, une ligne est insérée en haut pour
+ * ne rien écraser ; les données existantes sont conservées et décalées.
  */
 async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
   const lecture = await googleFetch(client, {
-    url: `${urlOnglet(spreadsheetId, sheetName)}!A1:I1`,
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A1:${String.fromCharCode(64 + COLONNES.length)}1`,
   });
   const premiere = lecture.data?.values?.[0] || [];
   const enteteComplet = COLONNES.every(
@@ -304,14 +307,14 @@ async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
     }
 
     await googleFetch(client, {
-      url: `${urlOnglet(spreadsheetId, sheetName)}!A1:I1`,
+      url: `${urlOnglet(spreadsheetId, sheetName)}!A1:${String.fromCharCode(64 + COLONNES.length)}1`,
       method: "PUT",
       params: { valueInputOption: "RAW" },
       data: { values: [COLONNES] },
     });
   }
 
-  /* Couleur verte lisible sur la ligne d'en-tête Sheet1 (appliquée à chaque passage). */
+  /* Couleur verte sur l'en-tête + masquage des colonnes techniques J:M. */
   await googleFetch(client, {
     url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
     method: "POST",
@@ -327,6 +330,13 @@ async function assurerEntetes(client, spreadsheetId, sheetName, sheetId) {
               },
             },
             fields: "userEnteredFormat(backgroundColor,textFormat)",
+          },
+        },
+        {
+          updateDimensionProperties: {
+            range: { sheetId, dimension: "COLUMNS", startIndex: COLONNE_MASQUEE_JOURNAL, endIndex: COLONNES.length },
+            properties: { hiddenByDefault: true },
+            fields: "hiddenByDefault",
           },
         },
       ],
@@ -352,7 +362,7 @@ export async function testerClasseur(env, { spreadsheetId, sheetName }) {
 
   const maintenant = new Date().toISOString();
   const ajout = await googleFetch(client, {
-    url: `${urlOnglet(spreadsheetId, sheetName)}!A:I:append`,
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A:${String.fromCharCode(64 + COLONNES.length)}:append`,
     method: "POST",
     params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
     data: {
@@ -366,6 +376,10 @@ export async function testerClasseur(env, { spreadsheetId, sheetName }) {
           "a_supprimer",
           "TEST-INSTALLATION",
           sansFormule(maintenant),
+          "",
+          "",
+          "",
+          "",
           "",
         ],
       ],
@@ -493,73 +507,166 @@ async function ecrireSyntheseEmploye(env, client, spreadsheetId, pointages) {
 /**
  * Alimente l'onglet "Synthèse Enseignant" : une ligne par paire arrivée/départ.
  */
-async function ecrireSyntheseEnseignant(env, client, spreadsheetId, pointages) {
-  if (!pointages.length) return { ok: true, lignes: 0 };
-  const metadonnees = await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title,sheets.basicFilter` });
+/**
+ * Reconstruit intégralement « Synthèse Enseignant » à partir du journal signé
+ * A:M de l'onglet source : chaque pointage porte son ID, son horodatage exact,
+ * son mode et son état de validation. Le résultat ne dépend jamais de l'ordre
+ * des lots reçus ni des lignes corrompues précédemment écrites.
+ */
+async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointages) {
+  const nbCols = COLONNES_SYNTHESE_ENSEIGNANT.length;
+  const derniereColonne = String.fromCharCode(64 + nbCols);
+  const urlSynth = urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT);
+
+  const journal = await googleFetch(client, {
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A2:${String.fromCharCode(64 + COLONNES.length)}5000`,
+  });
+  const lignesJournal = (journal.data?.values || []).map(valeurs =>
+    Array.from({ length: COLONNES.length }, (_, i) => valeurs[i] ?? ""),
+  );
+  const postesFlexibles = new Set();
+  for (const valeurs of lignesJournal) {
+    if (String(valeurs[9] || "").trim() === "flexible" && String(valeurs[1] || "").trim()) {
+      postesFlexibles.add(String(valeurs[1]).trim());
+    }
+  }
+  for (const pointage of pointages) {
+    if (estPointageFlexible(pointage) && pointage.poste) {
+      postesFlexibles.add(String(pointage.poste).trim());
+    }
+  }
+  const pointagesChrono = pointagesDepuisJournal(lignesJournal, postesFlexibles);
+  const etat = creerEtatSyntheseEnseignant([]);
+  for (const pointage of pointagesChrono) appliquerPointageEnseignant(etat, pointage);
+  const toutesLignes = etat.lignes.map(ligne => ligne.valeurs.map(sansFormule));
+
+  const metadonnees = await googleFetch(client, {
+    url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title,sheets.basicFilter,sheets.mergedCells`,
+  });
   let onglet = (metadonnees.data?.sheets || []).find(item => item.properties?.title === NOM_SYNTHESE_ENSEIGNANT);
-  const misesEnPage = [];
   if (!onglet) {
-    const creation = await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: [{ addSheet: { properties: { title: NOM_SYNTHESE_ENSEIGNANT } } }] } });
+    const creation = await googleFetch(client, {
+      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+      method: "POST",
+      data: { requests: [{ addSheet: { properties: { title: NOM_SYNTHESE_ENSEIGNANT } } }] },
+    });
     onglet = creation.data?.replies?.[0]?.addSheet?.properties;
     if (!onglet) throw new Error("Impossible de créer l'onglet \"Synthèse Enseignant\".");
   }
   const sheetId = Number(onglet.properties?.sheetId ?? onglet.sheetId);
   if (!Number.isFinite(sheetId)) throw new Error("Identifiant de l'onglet \"Synthèse Enseignant\" introuvable.");
-  const nbCols = COLONNES_SYNTHESE_ENSEIGNANT.length;
-  const derniereColonne = String.fromCharCode(64 + nbCols); // J pour 10
-  misesEnPage.push({ updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } });
-  await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT)}!A1:${derniereColonne}1`, method: "PUT", params: { valueInputOption: "RAW" }, data: { values: [COLONNES_SYNTHESE_ENSEIGNANT] } });
-  misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: nbCols }, cell: { userEnteredFormat: { backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 }, textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } });
-  if (!onglet.basicFilter) misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: nbCols } } } });
 
-  const lecture = await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT)}!A2:${derniereColonne}5000` });
-  const existantes = (lecture.data?.values || []).map((valeurs, index) => ({ numero: index + 2, valeurs: Array.from({ length: nbCols }, (_, i) => valeurs[i] ?? "") }));
-  const etat = creerEtatSyntheseEnseignant(existantes);
-  pointages.slice().sort((a, b) => String(a.horodatage || "").localeCompare(String(b.horodatage || ""))).forEach(pointage => appliquerPointageEnseignant(etat, pointage));
+  const lecture = await googleFetch(client, { url: `${urlSynth}!A2:${derniereColonne}5000` });
+  const ancienDernier = (lecture.data?.values || []).length + 1;
 
-  // Les totaux/groupements sont recalculés par appliquerPointageEnseignant.
-
-  const aAjouter = [];
-  const aModifier = [];
-  const cellulesRouge = [];
-  let prochaineLigne = (lecture.data?.values || []).length + 2;
-  const marquerRouge = (ligne, index) => { cellulesRouge.push({ repeatCell: { range: { sheetId, startRowIndex: ligne - 1, endRowIndex: ligne, startColumnIndex: index, endColumnIndex: index + 1 }, cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 0.82, blue: 0.82 }, textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } } } }, fields: "userEnteredFormat(backgroundColor,textFormat)" } }); };
-
-  for (const ligne of etat.lignes.filter(l => l.touche)) {
-    const numero = ligne.numero ?? prochaineLigne++;
-    if (ligne.numero) aModifier.push({ range: `${NOM_SYNTHESE_ENSEIGNANT}!A${numero}:${derniereColonne}${numero}`, values: [ligne.valeurs] });
-    else { ligne.numero = numero; aAjouter.push(ligne.valeurs); }
-    misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: numero - 1, endRowIndex: numero, startColumnIndex: 5, endColumnIndex: 7 }, cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } }, fields: "userEnteredFormat.backgroundColor" } });
-    if (ligne.surlignerArrivee) marquerRouge(numero, 5);
-    if (ligne.surlignerDepart) marquerRouge(numero, 6);
+  const preparation = (onglet.mergedCells || []).map(range => ({ unmergeCells: { range } }));
+  preparation.push(
+    { updateSheetProperties: { properties: { sheetId, gridProperties: { frozenRowCount: 1 } }, fields: "gridProperties.frozenRowCount" } },
+    {
+      repeatCell: {
+        range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: nbCols },
+        cell: {
+          userEnteredFormat: {
+            backgroundColor: { red: 0.12, green: 0.24, blue: 0.45 },
+            textFormat: { bold: true, foregroundColor: { red: 1, green: 1, blue: 1 } },
+          },
+        },
+        fields: "userEnteredFormat(backgroundColor,textFormat)",
+      },
+    },
+    {
+      updateDimensionProperties: {
+        range: { sheetId, dimension: "COLUMNS", startIndex: COLONNE_SIGNATURE_ENSEIGNANT, endIndex: nbCols },
+        properties: { hiddenByDefault: true },
+        fields: "hiddenByDefault",
+      },
+    },
+  );
+  if (!onglet.basicFilter) {
+    preparation.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } } } });
+  }
+  if (preparation.length) {
+    await googleFetch(client, {
+      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+      method: "POST",
+      data: { requests: preparation },
+    });
   }
 
-  // Fusions verticales par bloc (même jour + matricule) pour les colonnes identité/total journée.
-  const groupesTouches = new Set(etat.lignes.filter(l => l.touche).map(l => l.cleJour));
+  await googleFetch(client, {
+    url: `${urlSynth}!A1:${derniereColonne}1`,
+    method: "PUT",
+    params: { valueInputOption: "RAW" },
+    data: { values: [COLONNES_SYNTHESE_ENSEIGNANT] },
+  });
+  if (toutesLignes.length) {
+    await googleFetch(client, {
+      url: `${urlSynth}!A2:${derniereColonne}${toutesLignes.length + 1}`,
+      method: "PUT",
+      params: { valueInputOption: "RAW" },
+      data: { values: toutesLignes },
+    });
+  }
+  const debutEffacement = toutesLignes.length + 2;
+  if (debutEffacement <= ancienDernier) {
+    await googleFetch(client, {
+      url: `${urlSynth}!A${debutEffacement}:${derniereColonne}${ancienDernier}:clear`,
+      method: "POST",
+      data: {},
+    });
+  }
+
+  const misesEnPage = [];
+  if (toutesLignes.length) {
+    misesEnPage.push({
+      repeatCell: {
+        range: { sheetId, startRowIndex: 1, endRowIndex: toutesLignes.length + 1, startColumnIndex: 5, endColumnIndex: 7 },
+        cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 1, blue: 1 } } },
+        fields: "userEnteredFormat.backgroundColor",
+      },
+    });
+  }
+  const marquerRouge = (ligne, index) => misesEnPage.push({
+    repeatCell: {
+      range: { sheetId, startRowIndex: ligne - 1, endRowIndex: ligne, startColumnIndex: index, endColumnIndex: index + 1 },
+      cell: { userEnteredFormat: { backgroundColor: { red: 1, green: 0.82, blue: 0.82 }, textFormat: { bold: true, foregroundColor: { red: 0.6, green: 0, blue: 0 } } } },
+      fields: "userEnteredFormat(backgroundColor,textFormat)",
+    },
+  });
+  etat.lignes.forEach((ligne, index) => {
+    const numero = index + 2;
+    if (ligne.surlignerArrivee) marquerRouge(numero, 5);
+    if (ligne.surlignerDepart) marquerRouge(numero, 6);
+  });
+
   const colonnesFusionnees = [0, 1, 2, 3, 4, 8];
-  for (const cle of groupesTouches) {
-    const groupe = etat.lignes.filter(l => l.cleJour === cle && l.numero);
-    if (groupe.length < 2) continue;
-    const numeros = groupe.map(l => l.numero).sort((a, b) => a - b);
+  const groupes = new Map();
+  etat.lignes.forEach((ligne, index) => {
+    if (!groupes.has(ligne.cleJour)) groupes.set(ligne.cleJour, []);
+    groupes.get(ligne.cleJour).push(index + 2);
+  });
+  for (const numeros of groupes.values()) {
+    if (numeros.length < 2) continue;
     const contigu = numeros.every((n, i) => i === 0 || n === numeros[i - 1] + 1);
-    if (!contigu) continue; // sécurité : ne pas fusionner par-dessus les lignes d'un autre bloc
-    const debut = numeros[0] - 1; // 0-based
-    const fin = numeros[numeros.length - 1]; // exclusif
+    if (!contigu) continue;
+    const debut = numeros[0] - 1;
+    const fin = numeros[numeros.length - 1];
     for (const col of colonnesFusionnees) {
-      misesEnPage.push({ unmergeCells: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 } } });
       misesEnPage.push({ mergeCells: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, mergeType: "MERGE_ALL" } });
       misesEnPage.push({ repeatCell: { range: { sheetId, startRowIndex: debut, endRowIndex: fin, startColumnIndex: col, endColumnIndex: col + 1 }, cell: { userEnteredFormat: { verticalAlignment: "MIDDLE" } }, fields: "userEnteredFormat.verticalAlignment" } });
     }
   }
-
-  if (aAjouter.length) await googleFetch(client, { url: `${urlOnglet(spreadsheetId, NOM_SYNTHESE_ENSEIGNANT)}!A:${derniereColonne}:append`, method: "POST", params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" }, data: { values: aAjouter } });
-  if (aModifier.length) await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}/values:batchUpdate`, method: "POST", params: { valueInputOption: "USER_ENTERED" }, data: { valueInputOption: "USER_ENTERED", data: aModifier } });
-  const requetes = [...misesEnPage, ...cellulesRouge];
-  if (requetes.length) await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: requetes } });
-  return { ok: true, lignes: etat.lignes.filter(l => l.touche).length };
+  if (misesEnPage.length) {
+    await googleFetch(client, {
+      url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+      method: "POST",
+      data: { requests: misesEnPage },
+    });
+  }
+  return { ok: true, lignes: toutesLignes.length };
 }
 
-async function ecrireSynthese(env, client, spreadsheetId, pointages) {
+async function ecrireSynthese(env, client, spreadsheetId, sheetName, pointages) {
   if (!pointages.length) return { ok: true, lignes: 0, en_retard: 0 };
   const standards = [];
   const flexibles = [];
@@ -570,7 +677,7 @@ async function ecrireSynthese(env, client, spreadsheetId, pointages) {
     catch (e) { resultats.push({ nom: NOM_SYNTHESE_EMPLOYE, ok: false, message: String(e.message || e) }); }
   }
   if (flexibles.length) {
-    try { resultats.push({ nom: NOM_SYNTHESE_ENSEIGNANT, ...(await ecrireSyntheseEnseignant(env, client, spreadsheetId, flexibles)) }); }
+    try { resultats.push({ nom: NOM_SYNTHESE_ENSEIGNANT, ...(await ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, flexibles)) }); }
     catch (e) { resultats.push({ nom: NOM_SYNTHESE_ENSEIGNANT, ok: false, message: String(e.message || e) }); }
   }
   const echecs = resultats.filter(r => !r.ok);
@@ -663,9 +770,18 @@ export async function traiterValidation(
   }
 
   let synthese;
-  if (numero) await colorerLigne(client, spreadsheetId, sheetId, numero, COULEUR_NORMALE);
+  if (numero) {
+    await colorerLigne(client, spreadsheetId, sheetId, numero, COULEUR_NORMALE);
+    /* Validation acceptée : la colonne masquée K ne bloque plus la synthèse. */
+    await googleFetch(client, {
+      url: `${urlOnglet(spreadsheetId, sheetName)}!K${numero}`,
+      method: "PUT",
+      params: { valueInputOption: "RAW" },
+      data: { values: [[""]] },
+    });
+  }
   try {
-    synthese = await ecrireSynthese(env, client, spreadsheetId, pointage ? [pointage] : []);
+    synthese = await ecrireSynthese(env, client, spreadsheetId, sheetName, pointage ? [pointage] : []);
   } catch (erreur) {
     synthese = { ok: false, message: String(erreur.message || erreur) };
     await journaliser(env, "synthese_echec", spreadsheetId, `Synthèse : ${synthese.message}`);
@@ -719,7 +835,7 @@ export async function ecrireLignes(
   const valeurs = lignes.map(ligne => ligne.map(sansFormule));
 
   const reponse = await googleFetch(client, {
-    url: `${urlOnglet(spreadsheetId, sheetName)}!A:I:append`,
+    url: `${urlOnglet(spreadsheetId, sheetName)}!A:${String.fromCharCode(64 + COLONNES.length)}:append`,
     method: "POST",
     params: { valueInputOption: "USER_ENTERED", insertDataOption: "INSERT_ROWS" },
     data: { values: valeurs },
@@ -764,7 +880,7 @@ export async function ecrireLignes(
 
   let synthese;
   try {
-    synthese = await ecrireSynthese(env, client, spreadsheetId, pointagesSynthese);
+    synthese = await ecrireSynthese(env, client, spreadsheetId, sheetName, pointagesSynthese);
   } catch (erreur) {
     synthese = { ok: false, message: String(erreur.message || erreur) };
     await journaliser(
