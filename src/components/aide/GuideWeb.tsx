@@ -2,16 +2,30 @@ import { useEffect, useRef, useState } from "react";
 import { CloseIcon, DocsIcon, DownloadIcon } from "../../icons";
 
 const GUIDE_HREF = "/" + encodeURIComponent("Guide d'utilisation.pdf");
+const DOSSIER_IMAGES = "/images/guide/";
+
+interface ImageGuide {
+  src: string;
+  alt: string;
+}
 
 interface SectionGuide {
   id: string;
   titre: string;
   niveau: 1 | 2 | 3;
   paragraphes?: string[];
+  /** Captures placées avant le sous-titre / les puces (comme dans le PDF). */
+  imagesAvant?: ImageGuide[][];
   sousTitre?: string;
   puces?: string[];
+  /** Captures placées après le texte de la section ; chaque tableau est une ligne de 1 ou 2 images. */
+  images?: ImageGuide[][];
+  /** Captures placées en fin de section (ex. seconde rangée d'illustrations). */
+  imagesApres?: ImageGuide[][];
   remarque?: string;
 }
+
+const img = (fichier: string, alt: string): ImageGuide => ({ src: DOSSIER_IMAGES + fichier, alt });
 
 /** Version web du « Guide d'utilisation.pdf » : une source unique pour le sommaire et le contenu. */
 const SECTIONS_GUIDE: SectionGuide[] = [
@@ -39,6 +53,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Cliquez sur « Tester et continuer ». L'application vérifie l'accès au classeur et le code d'activation.",
     ],
     remarque: "Le code d'activation n'est utilisable qu'une seule fois. Le poste est lié au Google Sheet configuré.",
+    images: [
+      [img("s1-1.png", "Configuration du Google Sheet et du code d'activation")],
+    ],
   },
   {
     id: "s1-2",
@@ -49,6 +66,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Renseignez le nom, le prénom et l'e-mail de l'administrateur.",
       "Définissez un mot de passe (12 caractères minimum, avec majuscule, minuscule et chiffre) puis confirmez-le.",
       "Validez pour terminer l'installation. Vous serez redirigé vers l'accueil.",
+    ],
+    images: [
+      [img("s1-2.jpg", "Configuration des identifiants administrateur")],
     ],
   },
   {
@@ -72,11 +92,17 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Le bouton « Paramètres / Administration » permet d'accéder à l'espace administrateur après connexion.",
       "Un bandeau de synchronisation indique l'état d'envoi des pointages vers Google Sheets (en attente, hors connexion, erreur).",
     ],
+    imagesAvant: [
+      [img("s2-1.jpg", "Écran d'accueil avec les boutons de pointage")],
+    ],
     sousTitre: "Accès administrateur",
     puces: [
       "Cliquez sur « Paramètres / Administration ».",
       "Connectez-vous avec l'e-mail et le mot de passe administrateur définis lors de la configuration.",
       "Après connexion, le menu d'administration est accessible.",
+    ],
+    images: [
+      [img("s2-2.jpg", "Connexion à l'espace administrateur")],
     ],
   },
   {
@@ -91,12 +117,18 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     paragraphes: [
       "Le tableau de bord présente une vue d'ensemble de l'activité du poste (indicateurs de présence et de pointages) pour le suivi quotidien.",
     ],
+    images: [
+      [img("s3-1.jpg", "Tableau de bord administratif")],
+    ],
   },
   {
     id: "s3-2",
     titre: "3.2. Pointages administratifs",
     niveau: 2,
     paragraphes: ["Voir la page de pointage et tester les boutons de pointage depuis la page d'administration."],
+    images: [
+      [img("s3-2.jpg", "Page de pointage administrative")],
+    ],
   },
   {
     id: "s3-3",
@@ -112,6 +144,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Exportez les pointages en Excel (.xlsx) si nécessaire.",
     ],
     remarque: "La synchronisation normale se fait automatiquement en arrière-plan. Le bouton manuel sert en cas de besoin.",
+    images: [
+      [img("s3-3.jpg", "Liste des pointages et actions de synchronisation")],
+    ],
   },
   {
     id: "s3-4",
@@ -119,6 +154,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     niveau: 2,
     paragraphes: [
       "La page Notifications affiche les alertes importantes (par exemple retards ou événements nécessitant l'attention de l'administrateur).",
+    ],
+    images: [
+      [img("s3-4.png", "Page Notifications")],
     ],
   },
   {
@@ -128,6 +166,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     paragraphes: [
       "La page Diagnostics permet de vérifier l'état du poste (connexion, configuration, éléments utiles au dépannage). Utilisez-la en cas de problème de synchronisation ou de configuration.",
     ],
+    images: [
+      [img("s3-5.jpg", "Page Diagnostics")],
+    ],
   },
   {
     id: "s3-6",
@@ -135,6 +176,15 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     niveau: 2,
     paragraphes: [
       "Pour quitter l'espace administrateur, utilisez l'option de déconnexion du menu. Cela protège l'accès aux paramètres et à la gestion des employés.",
+    ],
+    images: [
+      [img("s3-6-3.jpg", "Option de déconnexion dans le menu")],
+    ],
+    imagesApres: [
+      [
+        img("s3-6-1.jpg", "Déconnexion de l'espace administrateur"),
+        img("s3-6-2.jpg", "Confirmation de déconnexion"),
+      ],
     ],
   },
   {
@@ -158,6 +208,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Choisissez le mode (standard ou flexible) selon le besoin.",
       "Enregistrez.",
     ],
+    images: [
+      [img("s4-1-1.jpg", "Formulaire de création d'un poste")],
+    ],
   },
   {
     id: "s4-1-2",
@@ -165,6 +218,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     niveau: 3,
     paragraphes: [
       "La liste des postes affiche les postes existants. Vous pouvez les consulter, modifier, désactiver ou supprimer.",
+    ],
+    images: [
+      [img("s4-1-2.png", "Liste des postes")],
     ],
   },
   {
@@ -203,6 +259,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Cliquez sur « Créer l'employé et son badge ».",
       "Le badge QR de l'employé est généré. Remettez-le à l'employé.",
     ],
+    images: [
+      [img("s4-2-1.png", "Formulaire de création d'un employé et de son badge")],
+    ],
   },
   {
     id: "s4-2-2",
@@ -216,6 +275,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Suivez les instructions (posez le même doigt plusieurs fois sur le lecteur).",
     ],
     remarque: "L'agent d'empreinte local doit être installé et démarré sur le poste pour utiliser le lecteur.",
+    images: [
+      [img("s4-2-2.jpg", "Enregistrement de l'empreinte digitale")],
+    ],
   },
   {
     id: "s4-2-3",
@@ -226,6 +288,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Autorisez l'accès à la caméra et suivez les consignes affichées.",
       "Le modèle facial est enregistré localement sur le poste.",
     ],
+    images: [
+      [img("s4-2-3.jpg", "Enregistrement du visage")],
+    ],
   },
   {
     id: "s4-2-4",
@@ -233,6 +298,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     niveau: 3,
     paragraphes: [
       "La liste des employés permet de rechercher un employé et d'accéder aux actions : modifier, gérer la biométrie, voir le badge/les informations, supprimer.",
+    ],
+    images: [
+      [img("s4-2-4.jpg", "Liste des employés")],
     ],
   },
   {
@@ -264,6 +332,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     titre: "5. Pointage employé",
     niveau: 1,
     paragraphes: ["Le pointage se fait depuis l'écran d'accueil."],
+    imagesAvant: [
+      [img("s5-1.jpg", "Choix du type de pointage")],
+    ],
     puces: [
       "L'employé choisit le type de pointage : Arrivée, Pause, Reprise ou Départ.",
       "Il s'identifie selon la méthode disponible : badge QR, visage ou empreinte (selon l'enrôlement).",
@@ -272,18 +343,27 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     ],
     remarque:
       "Respectez l'ordre des pointages : une arrivée est nécessaire avant les autres actions. La reprise nécessite une pause préalable. Après un départ, la journée est clôturée (sauf poste flexible).",
+    images: [
+      [img("s5-2.jpg", "Identification de l'employé lors du pointage")],
+    ],
   },
   {
     id: "s6",
     titre: "6. Paramètre",
     niveau: 1,
     paragraphes: ["La page Paramètres regroupe les informations du poste et les actions de maintenance."],
+    images: [
+      [img("s6.png", "Page Paramètres")],
+    ],
   },
   {
     id: "s6-1",
     titre: "6.1. Poste Configuré",
     niveau: 2,
     paragraphes: ["Affiche les informations du poste (site, type de société, onglet, Google Sheet configuré)."],
+    images: [
+      [img("s6-1.png", "Informations du poste configuré")],
+    ],
   },
   {
     id: "s6-2",
@@ -298,6 +378,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "La mise à jour s'applique manuellement.",
       "Après mise à jour, la page se recharge sur la nouvelle version.",
     ],
+    images: [
+      [img("s6-2.png", "Activation et mise à jour")],
+    ],
   },
   {
     id: "s6-3",
@@ -308,6 +391,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
       "Cliquez sur « Synchroniser maintenant » pour forcer l'envoi.",
       "« Exporter les pointages (.xlsx) » permet de télécharger un export local.",
     ],
+    images: [
+      [img("s6-3.jpg", "Synchronisation Google Sheets")],
+    ],
   },
   {
     id: "s6-4",
@@ -315,6 +401,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     niveau: 2,
     paragraphes: [
       "Permet de configurer l'URL/jeton de l'agent local d'empreinte et de tester la connexion au lecteur.",
+    ],
+    images: [
+      [img("s6-4.jpg", "Configuration de l'agent d'empreinte")],
     ],
   },
   {
@@ -324,6 +413,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     paragraphes: [
       "Permet de supprimer la biométrie enregistrée localement pour un employé sélectionné, afin de refaire l'enrôlement. L'employé n'est pas supprimé.",
     ],
+    images: [
+      [img("s6-5.jpg", "Réinitialisation biométrique")],
+    ],
   },
   {
     id: "s6-6",
@@ -331,6 +423,9 @@ const SECTIONS_GUIDE: SectionGuide[] = [
     niveau: 2,
     paragraphes: [
       "Affiche les derniers événements enregistrés sur le poste (actions importantes) pour faciliter le suivi.",
+    ],
+    images: [
+      [img("s6-6.jpg", "Journal d'audit")],
     ],
   },
   {
@@ -346,14 +441,56 @@ const SECTIONS_GUIDE: SectionGuide[] = [
   },
 ];
 
+/** Rangée de captures d'écran, avec l'ombrage du PDF et agrandissement au clic. */
+function RangeeImages({
+  rangees,
+  onZoom,
+}: {
+  rangees?: ImageGuide[][];
+  onZoom: (image: ImageGuide) => void;
+}) {
+  if (!rangees?.length) return null;
+  return (
+    <>
+      {rangees.map((images, indexRangée) => (
+        <div
+          key={indexRangée}
+          className={`mt-5 grid gap-4 ${images.length > 1 ? "sm:grid-cols-2" : "grid-cols-1"}`}
+        >
+          {images.map(image => (
+            <button
+              key={image.src}
+              type="button"
+              onClick={() => onZoom(image)}
+              title="Agrandir la capture"
+              className="group overflow-hidden rounded-xl border border-gray-200 bg-white p-2 shadow-md transition-shadow hover:shadow-lg dark:border-gray-700 dark:bg-gray-800"
+            >
+              <img
+                src={image.src}
+                alt={image.alt}
+                loading="lazy"
+                className="mx-auto block h-auto w-full cursor-zoom-in rounded-lg object-contain"
+              />
+            </button>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}
+
 /** Lecteur web du guide : sommaire fixe à gauche, contenu défilant au centre. */
 export default function GuideWeb({ onFermer }: { onFermer: () => void }) {
   const [actif, setActif] = useState(SECTIONS_GUIDE[0].id);
+  const [zoom, setZoom] = useState<ImageGuide | null>(null);
   const contenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const surTouche = (evenement: KeyboardEvent) => {
-      if (evenement.key === "Escape") onFermer();
+      if (evenement.key === "Escape") {
+        if (zoom) setZoom(null);
+        else onFermer();
+      }
     };
     window.addEventListener("keydown", surTouche);
     const precedent = document.body.style.overflow;
@@ -362,7 +499,7 @@ export default function GuideWeb({ onFermer }: { onFermer: () => void }) {
       window.removeEventListener("keydown", surTouche);
       document.body.style.overflow = precedent;
     };
-  }, [onFermer]);
+  }, [onFermer, zoom]);
 
   const allerA = (id: string) => {
     const conteneur = contenuRef.current;
@@ -458,6 +595,20 @@ export default function GuideWeb({ onFermer }: { onFermer: () => void }) {
           className="min-h-0 flex-1 overflow-y-auto px-5 py-6 sm:px-8"
         >
           <article className="mx-auto max-w-3xl space-y-8 pb-16">
+            <div className="flex flex-col items-center gap-3 rounded-2xl bg-white p-8 text-center shadow-sm dark:bg-gray-900">
+              <img
+                src={DOSSIER_IMAGES + "logo.png"}
+                alt="Logo RH Connect Lite"
+                className="size-28 object-contain"
+              />
+              <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
+                Guide d&apos;utilisation de RH Connect Lite
+              </h2>
+              <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                TOYU TECHNOLOGIES
+              </p>
+            </div>
+
             {SECTIONS_GUIDE.map(section => (
               <section
                 key={section.id}
@@ -480,6 +631,7 @@ export default function GuideWeb({ onFermer }: { onFermer: () => void }) {
                     {paragraphe}
                   </p>
                 ))}
+                <RangeeImages rangees={section.imagesAvant} onZoom={setZoom} />
                 {section.sousTitre && (
                   <h4 className="mt-4 text-sm font-semibold text-gray-900 dark:text-white">
                     {section.sousTitre}
@@ -492,16 +644,34 @@ export default function GuideWeb({ onFermer }: { onFermer: () => void }) {
                     ))}
                   </ul>
                 )}
+                <RangeeImages rangees={section.images} onZoom={setZoom} />
                 {section.remarque && (
                   <p className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                     <strong>Remarque :</strong> {section.remarque}
                   </p>
                 )}
+                <RangeeImages rangees={section.imagesApres} onZoom={setZoom} />
               </section>
             ))}
           </article>
         </div>
       </div>
+
+      {zoom && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={zoom.alt}
+          onClick={() => setZoom(null)}
+          className="fixed inset-0 z-[60] flex cursor-zoom-out items-center justify-center bg-black/85 p-4"
+        >
+          <img
+            src={zoom.src}
+            alt={zoom.alt}
+            className="max-h-full max-w-full rounded-xl bg-white object-contain shadow-2xl"
+          />
+        </div>
+      )}
     </div>
   );
 }
