@@ -470,8 +470,24 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
         },
       },
     ];
-    if (!onglet.basicFilter) {
-      misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } } } });
+    /* Un filtre couvrant les lignes de données empêche les fusions Google
+       Sheets (« You can't merge cells over a filtered row ») et peut masquer
+       des journées : on le limite à la ligne d'en-tête. */
+    const filtre = onglet.basicFilter?.range;
+    if (filtre && (filtre.endRowIndex ?? 1) > 1) {
+      await client.request({
+        url: `${urlClasseur(spreadsheetId)}:batchUpdate`,
+        method: "POST",
+        data: {
+          requests: [{
+            setBasicFilter: {
+              filter: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } },
+            },
+          }],
+        },
+      });
+    } else if (!filtre) {
+      misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } } } });
     }
     if (toutesLignes.length) {
       misesEnPage.push({

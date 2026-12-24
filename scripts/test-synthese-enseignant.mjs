@@ -166,5 +166,15 @@ for (const fichier of ["../server/sheets.js", "../worker/sheets.js"]) {
     true,
     `${fichier} doit demander sheets.merges dans fields`,
   );
+  assert.equal(
+    source.includes("updateBasicFilter"),
+    false,
+    `${fichier} ne doit pas utiliser updateBasicFilter (inexistant dans batchUpdate)`,
+  );
+  assert.equal(
+    source.includes("startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT"),
+    true,
+    `${fichier} doit limiter le filtre à la ligne d'en-tête pour autoriser les fusions`,
+  );
 }
-console.log("masque de lecture des fusions Google Sheets OK");
+console.log("masque de lecture des fusions et filtre Google Sheets OK");
