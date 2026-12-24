@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from "react-router";
 import { useSession } from "../../context/SessionContext";
 import { useToast } from "../../context/toast";
 import { resteVerrouille } from "../../lib/auth";
+import MotDePasseInput from "../../components/common/MotDePasseInput";
 
 /** Connexion locale : seul le compte Admin possède un mot de passe. */
 export default function Connexion() {
@@ -75,17 +76,16 @@ export default function Connexion() {
               className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
             />
           </label>
-          <label className="block">
+          <div className="block">
             <span className="text-sm font-medium text-gray-700 dark:text-gray-200">Mot de passe</span>
-            <input
-              type="password"
+            <MotDePasseInput
               required
               autoComplete="current-password"
               value={password}
-              onChange={evenement => setPassword(evenement.target.value)}
+              onChange={setPassword}
               className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
             />
-          </label>
+          </div>
           <button
             type="submit"
             disabled={occupe || minutes > 0}

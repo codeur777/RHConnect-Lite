@@ -1,4 +1,5 @@
 import { useState } from "react";
+import MotDePasseInput from "../common/MotDePasseInput";
 import { useToast } from "../../context/toast";
 import { verifierMotDePasse } from "../../lib/auth";
 import { query } from "../../lib/db";
@@ -96,17 +97,16 @@ export default function ParametresGate({
             className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
           />
         </label>
-        <label className="block text-sm">
+        <div className="block text-sm">
           <span className="font-medium text-gray-700 dark:text-gray-200">Mot de passe</span>
-          <input
-            type="password"
+          <MotDePasseInput
             required
             value={motDePasse}
-            onChange={evenement => setMotDePasse(evenement.target.value)}
+            onChange={setMotDePasse}
             autoComplete="current-password"
             className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
           />
-        </label>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="submit"

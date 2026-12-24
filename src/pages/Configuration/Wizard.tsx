@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import MotDePasseInput from "../../components/common/MotDePasseInput";
 import { AlertIcon, CheckLineIcon } from "../../icons";
 import { useToast } from "../../context/toast";
 import {
@@ -45,13 +46,23 @@ function Champ({
   return (
     <label className="block">
       <span className="text-sm font-medium text-gray-700 dark:text-gray-200">{label}</span>
-      <input
-        type={type}
-        value={value}
-        placeholder={placeholder}
-        onChange={evenement => onChange(evenement.target.value)}
-        className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
-      />
+      {type === "password" ? (
+        <MotDePasseInput
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          autoComplete="new-password"
+          className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+        />
+      ) : (
+        <input
+          type={type}
+          value={value}
+          placeholder={placeholder}
+          onChange={evenement => onChange(evenement.target.value)}
+          className="mt-2 w-full rounded-lg border border-gray-300 bg-white px-4 py-3 text-sm outline-none focus:border-brand-500 dark:border-gray-700 dark:bg-gray-800 dark:text-white"
+        />
+      )}
       {hint && <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">{hint}</span>}
     </label>
   );

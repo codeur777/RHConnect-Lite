@@ -6,6 +6,8 @@
  * cliqué sur « Mettre à jour » (et seulement si le code d'activation l'autorise).
  */
 
+import { useEffect, useState } from "react";
+
 export const VERSION_APP = __VERSION_APP__;
 export const DATE_BUILD = __DATE_BUILD__;
 
@@ -39,6 +41,44 @@ export async function miseAJourDisponible(): Promise<boolean> {
   const distante = await lireVersionDistante();
   if (!distante) return false;
   return distante.version !== VERSION_APP || distante.buildDate !== DATE_BUILD;
+}
+
+/**
+ * Surveille en arrière-plan l'annonce d'une nouvelle version (au chargement,
+ * toutes les 5 minutes, au retour de l'onglet et au regain de focus) afin que
+ * l'AppBar puisse signaler immédiatement qu'une mise à jour est disponible.
+ * Renvoie les informations de la version distante, ou null si l'app est à jour.
+ */
+export function useMiseAJourDisponible(): VersionDistante | null {
+  const [distante, setDistante] = useState<VersionDistante | null>(null);
+
+  useEffect(() => {
+    let actif = true;
+    const verifier = async () => {
+      const annonce = await lireVersionDistante();
+      if (!actif) return;
+      setDistante(
+        annonce && (annonce.version !== VERSION_APP || annonce.buildDate !== DATE_BUILD)
+          ? annonce
+          : null,
+      );
+    };
+    const surVisibilite = () => {
+      if (document.visibilityState === "visible") void verifier();
+    };
+    void verifier();
+    const intervalle = window.setInterval(verifier, 300_000);
+    window.addEventListener("focus", verifier);
+    document.addEventListener("visibilitychange", surVisibilite);
+    return () => {
+      actif = false;
+      window.clearInterval(intervalle);
+      window.removeEventListener("focus", verifier);
+      document.removeEventListener("visibilitychange", surVisibilite);
+    };
+  }, []);
+
+  return distante;
 }
 
 function attendreInstalle(travailleur: ServiceWorker): Promise<void> {

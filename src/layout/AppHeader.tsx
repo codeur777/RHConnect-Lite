@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { useSidebar } from "../context/SidebarContext";
-import { VERSION_AFFICHEE } from "../lib/version";
+import { useMiseAJourDisponible, VERSION_AFFICHEE } from "../lib/version";
 import { ThemeToggleButton } from "../components/common/ThemeToggleButton";
 import NotificationDropdown from "../components/header/NotificationDropdown";
 import UserDropdown from "../components/header/UserDropdown";
@@ -10,6 +11,7 @@ const AppHeader: React.FC = () => {
   const [isApplicationMenuOpen, setApplicationMenuOpen] = useState(false);
 
   const { isMobileOpen, toggleSidebar, toggleMobileSidebar } = useSidebar();
+  const miseAJour = useMiseAJourDisponible();
 
   const handleToggle = () => {
     if (window.innerWidth >= 1024) {
@@ -67,9 +69,16 @@ const AppHeader: React.FC = () => {
 
           <button
             onClick={toggleApplicationMenu}
-            className="flex items-center justify-center w-10 h-10 text-gray-700 rounded-lg z-30 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:hidden"
+            className="relative flex items-center justify-center w-10 h-10 text-gray-700 rounded-lg z-30 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800 lg:hidden"
             aria-label="Afficher les options de l'en-tête"
           >
+            {miseAJour && (
+              <span
+                className="absolute right-1.5 top-1.5 size-2.5 rounded-full bg-red-600 ring-2 ring-white dark:ring-gray-900"
+                title="Nouvelle mise à jour disponible"
+                aria-hidden="true"
+              />
+            )}
             <svg
               width="24"
               height="24"
@@ -92,6 +101,16 @@ const AppHeader: React.FC = () => {
           } items-center justify-between w-full gap-4 px-5 py-4 lg:flex shadow-theme-md lg:justify-end lg:px-0 lg:shadow-none`}
         >
           <div className="flex items-center gap-2 2xsm:gap-3">
+            {miseAJour && (
+              <Link
+                to="/parametres"
+                title={`Nouvelle version disponible : v${miseAJour.version} · ${miseAJour.buildDate} — installer dans Paramètres`}
+                className="inline-flex items-center gap-1.5 rounded-full bg-red-600 px-3 py-1 text-xs font-semibold text-white shadow-sm hover:bg-red-700"
+              >
+                <span className="size-2 rounded-full bg-white animate-pulse" aria-hidden="true" />
+                Nouvelle mise à jour
+              </Link>
+            )}
             <span
               className="hidden rounded-full border border-gray-200 px-2.5 py-1 text-xs font-medium text-gray-500 dark:border-gray-700 dark:text-gray-400 md:inline-flex"
               title="Version installée de RHConnect Lite"

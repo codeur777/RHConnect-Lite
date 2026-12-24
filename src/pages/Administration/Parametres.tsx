@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
+import MotDePasseInput from "../../components/common/MotDePasseInput";
 import ParametresGate from "../../components/pointage/ParametresGate";
 import { useToast } from "../../context/toast";
 import { ChevronLeftIcon, DownloadIcon } from "../../icons";
@@ -656,15 +657,15 @@ export default function Parametres() {
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
                 />
               </label>
-              <label className="text-sm">
+              <div className="text-sm">
                 <span className="font-medium text-gray-700 dark:text-gray-200">Jeton</span>
-                <input
-                  type="password"
+                <MotDePasseInput
                   value={jetonAgent}
-                  onChange={evenement => setJetonAgent(evenement.target.value)}
+                  onChange={setJetonAgent}
+                  autoComplete="off"
                   className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 dark:border-gray-600 dark:bg-gray-800 dark:text-white"
                 />
-              </label>
+              </div>
             </div>
             <div className="mt-4 flex flex-wrap gap-3">
               <button
