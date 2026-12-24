@@ -90,6 +90,8 @@ export default function Pointages() {
   const [decisionsEnAttente, setDecisionsEnAttente] = useState(0);
   const [occupe, setOccupe] = useState(false);
   const [pointageAValider, setPointageAValider] = useState<Pointage | null>(null);
+  const [limiteFlexibles, setLimiteFlexibles] = useState(5);
+  const [limiteGlobales, setLimiteGlobales] = useState(10);
 
   const actualiser = useCallback(() => {
     Promise.all([listerPointages(), compterValidationsEnAttente()])
@@ -138,6 +140,8 @@ export default function Pointages() {
     pointage => pointage.statut_validation === "a_valider",
   ).length;
   const paires = pairesFlexibles(pointages);
+  const pairesAffichees = paires.slice(0, limiteFlexibles);
+  const pointagesAffiches = pointages.slice(0, limiteGlobales);
 
   return (
     <div className="space-y-6">
@@ -145,8 +149,9 @@ export default function Pointages() {
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Pointages locaux</h1>
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Les 100 derniers pointages enregistrés sur ce poste, y compris hors ligne, et tous les
-            pointages badge à valider. Les décisions Admin sont appliquées immédiatement puis
+            Les 100 derniers pointages enregistrés sur ce poste (10 à la fois), y compris hors
+            ligne, et tous les pointages badge à valider. Les décisions Admin sont appliquées
+            immédiatement puis
             transmises au Google Sheet dès que la connexion le permet.
             {nombreAValider > 0 && (
               <span className="ml-1 font-semibold text-amber-600 dark:text-amber-400">
@@ -182,138 +187,170 @@ export default function Pointages() {
       </header>
 
       {paires.length > 0 && (
-        <section className="overflow-x-auto rounded-2xl bg-white shadow-sm dark:bg-gray-900">
+        <section className="rounded-2xl bg-white shadow-sm dark:bg-gray-900">
           <h2 className="px-5 pt-5 font-semibold text-gray-900 dark:text-white">
             Pointages flexibles (arrivée / départ)
           </h2>
           <p className="mt-1 px-5 text-xs text-gray-500 dark:text-gray-400">
-            Une ligne par arrivée. Un départ non enregistré, ou remplacé par une nouvelle arrivée,
-            apparaît « Non-marqué » en rouge.
+            Une ligne par arrivée, 5 à la fois (les plus récentes d'abord). Un départ non
+            enregistré, ou remplacé par une nouvelle arrivée, apparaît « Non-marqué » en rouge.
           </p>
-          <table className="mt-3 w-full min-w-[700px] text-left text-sm">
+          <div className="overflow-x-auto">
+            <table className="mt-3 w-full min-w-[700px] text-left text-sm">
+              <thead className="border-b border-gray-200 text-xs uppercase text-gray-500 dark:border-gray-800 dark:text-gray-400">
+                <tr>
+                  <th className="px-5 py-3">Jour</th>
+                  <th className="px-5 py-3">Employé</th>
+                  <th className="px-5 py-3">Arrivée</th>
+                  <th className="px-5 py-3">Départ</th>
+                  <th className="px-5 py-3">Synchronisation</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+                {pairesAffichees.map(paire => (
+                  <tr key={paire.arrivee.id} className="text-gray-700 dark:text-gray-200">
+                    <td className="px-5 py-3">{jourFr(paire.arrivee.detected_at)}</td>
+                    <td className="px-5 py-3">{paire.employe}</td>
+                    <td className="px-5 py-3">{heureFr(paire.arrivee.detected_at)}</td>
+                    <td
+                      className={
+                        paire.depart
+                          ? "px-5 py-3"
+                          : "px-5 py-3 font-semibold text-red-600 dark:text-red-400"
+                      }
+                    >
+                      {paire.depart ? heureFr(paire.depart.detected_at) : "Non-marqué"}
+                    </td>
+                    <td className="px-5 py-3 text-xs">
+                      <span
+                        className={
+                          (paire.depart ?? paire.arrivee).statut_sync === "sync"
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : (paire.depart ?? paire.arrivee).statut_sync === "erreur"
+                              ? "text-red-600 dark:text-red-400"
+                              : "text-amber-600 dark:text-amber-400"
+                        }
+                      >
+                        {(paire.depart ?? paire.arrivee).statut_sync}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {limiteFlexibles < paires.length && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 dark:border-gray-800">
+              <span className="text-xs text-gray-500 dark:text-gray-400">
+                {pairesAffichees.length} sur {paires.length} affichées
+              </span>
+              <button
+                type="button"
+                onClick={() => setLimiteFlexibles(valeur => valeur + 5)}
+                className="rounded-lg border border-gray-300 px-4 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+              >
+                Voir plus (5)
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      <section className="rounded-2xl bg-white shadow-sm dark:bg-gray-900">
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[1000px] text-left text-sm">
             <thead className="border-b border-gray-200 text-xs uppercase text-gray-500 dark:border-gray-800 dark:text-gray-400">
               <tr>
-                <th className="px-5 py-3">Jour</th>
+                <th className="px-5 py-3">Horodatage</th>
                 <th className="px-5 py-3">Employé</th>
-                <th className="px-5 py-3">Arrivée</th>
-                <th className="px-5 py-3">Départ</th>
+                <th className="px-5 py-3">Type</th>
+                <th className="px-5 py-3">Méthode</th>
+                <th className="px-5 py-3">Identité</th>
+                <th className="px-5 py-3">Validation</th>
                 <th className="px-5 py-3">Synchronisation</th>
+                <th className="px-5 py-3">Ligne Sheet</th>
+                <th className="px-5 py-3">ID</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-              {paires.map(paire => (
-                <tr key={paire.arrivee.id} className="text-gray-700 dark:text-gray-200">
-                  <td className="px-5 py-3">{jourFr(paire.arrivee.detected_at)}</td>
-                  <td className="px-5 py-3">{paire.employe}</td>
-                  <td className="px-5 py-3">{heureFr(paire.arrivee.detected_at)}</td>
-                  <td
-                    className={
-                      paire.depart
-                        ? "px-5 py-3"
-                        : "px-5 py-3 font-semibold text-red-600 dark:text-red-400"
-                    }
-                  >
-                    {paire.depart ? heureFr(paire.depart.detected_at) : "Non-marqué"}
+              {pointagesAffiches.map(pointage => (
+                <tr key={pointage.id} className="text-gray-700 dark:text-gray-200">
+                  <td className="px-5 py-3">{dateFr(pointage.detected_at)}</td>
+                  <td className="px-5 py-3">
+                    {pointage.prenom} {pointage.nom}
                   </td>
-                  <td className="px-5 py-3 text-xs">
+                  <td className="px-5 py-3">{pointage.type}</td>
+                  <td className="px-5 py-3">{pointage.methode}</td>
+                  <td className="px-5 py-3">{pointage.identite || "—"}</td>
+                  <td className="px-5 py-3">
+                    {pointage.statut_validation === "a_valider" ? (
+                      <div className="flex flex-col items-start gap-2">
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                          À valider
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setPointageAValider(pointage)}
+                          className="text-xs text-brand-600 hover:underline dark:text-brand-400"
+                        >
+                          Comparer les photos
+                        </button>
+                      </div>
+                    ) : pointage.statut_validation === "valide" ? (
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+                        Validé
+                      </span>
+                    ) : (
+                      <span className="text-gray-400">—</span>
+                    )}
+                  </td>
+                  <td className="px-5 py-3">
                     <span
                       className={
-                        (paire.depart ?? paire.arrivee).statut_sync === "sync"
+                        pointage.statut_sync === "sync"
                           ? "text-emerald-600 dark:text-emerald-400"
-                          : (paire.depart ?? paire.arrivee).statut_sync === "erreur"
+                          : pointage.statut_sync === "erreur"
                             ? "text-red-600 dark:text-red-400"
                             : "text-amber-600 dark:text-amber-400"
                       }
                     >
-                      {(paire.depart ?? paire.arrivee).statut_sync}
+                      {pointage.statut_sync}
                     </span>
+                    {pointage.synced_at && (
+                      <span className="mt-1 block text-xs text-gray-400">{dateFr(pointage.synced_at)}</span>
+                    )}
+                    {pointage.dernier_erreur && (
+                      <span className="mt-1 block text-xs text-red-500">{pointage.dernier_erreur}</span>
+                    )}
                   </td>
+                  <td className="px-5 py-3">{pointage.sheet_ligne_id ?? "—"}</td>
+                  <td className="px-5 py-3 font-mono text-xs">{pointage.id}</td>
                 </tr>
               ))}
+              {!pointages.length && (
+                <tr>
+                  <td colSpan={9} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
+                    Aucun pointage enregistré pour le moment.
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
-        </section>
-      )}
-
-      <section className="overflow-x-auto rounded-2xl bg-white shadow-sm dark:bg-gray-900">
-        <table className="w-full min-w-[1000px] text-left text-sm">
-          <thead className="border-b border-gray-200 text-xs uppercase text-gray-500 dark:border-gray-800 dark:text-gray-400">
-            <tr>
-              <th className="px-5 py-3">Horodatage</th>
-              <th className="px-5 py-3">Employé</th>
-              <th className="px-5 py-3">Type</th>
-              <th className="px-5 py-3">Méthode</th>
-              <th className="px-5 py-3">Identité</th>
-              <th className="px-5 py-3">Validation</th>
-              <th className="px-5 py-3">Synchronisation</th>
-              <th className="px-5 py-3">Ligne Sheet</th>
-              <th className="px-5 py-3">ID</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
-            {pointages.map(pointage => (
-              <tr key={pointage.id} className="text-gray-700 dark:text-gray-200">
-                <td className="px-5 py-3">{dateFr(pointage.detected_at)}</td>
-                <td className="px-5 py-3">
-                  {pointage.prenom} {pointage.nom}
-                </td>
-                <td className="px-5 py-3">{pointage.type}</td>
-                <td className="px-5 py-3">{pointage.methode}</td>
-                <td className="px-5 py-3">{pointage.identite || "—"}</td>
-                <td className="px-5 py-3">
-                  {pointage.statut_validation === "a_valider" ? (
-                    <div className="flex flex-col items-start gap-2">
-                      <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
-                        À valider
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPointageAValider(pointage)}
-                        className="text-xs text-brand-600 hover:underline dark:text-brand-400"
-                      >
-                        Comparer les photos
-                      </button>
-                    </div>
-                  ) : pointage.statut_validation === "valide" ? (
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-                      Validé
-                    </span>
-                  ) : (
-                    <span className="text-gray-400">—</span>
-                  )}
-                </td>
-                <td className="px-5 py-3">
-                  <span
-                    className={
-                      pointage.statut_sync === "sync"
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : pointage.statut_sync === "erreur"
-                          ? "text-red-600 dark:text-red-400"
-                          : "text-amber-600 dark:text-amber-400"
-                    }
-                  >
-                    {pointage.statut_sync}
-                  </span>
-                  {pointage.synced_at && (
-                    <span className="mt-1 block text-xs text-gray-400">{dateFr(pointage.synced_at)}</span>
-                  )}
-                  {pointage.dernier_erreur && (
-                    <span className="mt-1 block text-xs text-red-500">{pointage.dernier_erreur}</span>
-                  )}
-                </td>
-                <td className="px-5 py-3">{pointage.sheet_ligne_id ?? "—"}</td>
-                <td className="px-5 py-3 font-mono text-xs">{pointage.id}</td>
-              </tr>
-            ))}
-            {!pointages.length && (
-              <tr>
-                <td colSpan={9} className="px-5 py-8 text-center text-gray-500 dark:text-gray-400">
-                  Aucun pointage enregistré pour le moment.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+        </div>
+        {limiteGlobales < pointages.length && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-3 dark:border-gray-800">
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {pointagesAffiches.length} sur {pointages.length} affichés
+            </span>
+            <button
+              type="button"
+              onClick={() => setLimiteGlobales(valeur => valeur + 10)}
+              className="rounded-lg border border-gray-300 px-4 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+            >
+              Voir plus (10)
+            </button>
+          </div>
+        )}
       </section>
 
       <ValidationPointageDialog
