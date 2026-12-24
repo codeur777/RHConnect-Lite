@@ -9,10 +9,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   COLONNES,
+  COLONNES_SYNTHESE_ENSEIGNANT,
   appliquerPointageEnseignant,
   comparerPointagesChronologiquement,
   creerEtatSyntheseEnseignant,
   pointagesDepuisJournal,
+  regrouperLignesEnseignantParBloc,
 } from "../server/sheets-core.js";
 
 const MATRICULE = "RHCL-2026-609AE2C4A09E";
@@ -63,6 +65,7 @@ function reconstruire(lignesJournal, postesFlexibles = new Set(["Enseignant"])) 
   const pointages = pointagesDepuisJournal(lignesJournal, postesFlexibles);
   const etat = creerEtatSyntheseEnseignant([]);
   for (const pointage of pointages) appliquerPointageEnseignant(etat, pointage);
+  regrouperLignesEnseignantParBloc(etat);
   return etat.lignes;
 }
 
@@ -108,8 +111,9 @@ const avecAValider = POINTAGES.map(p => ligneJournal(p, { validation: p.id === P
 const apresValidation = reconstruire(avecAValider);
 assert.equal(apresValidation.length, 4, "le départ en attente reste présent");
 assert.equal(apresValidation[0].valeurs[6], "Non-marqué", "la première arrivée reste ouverte");
-assert.equal(apresValidation[0].valeurs[10], POINTAGES[0].id, "signature d'arrivée conservée");
-assert.equal(apresValidation[0].valeurs[11], "", "départ à valider exclu");
+assert.equal(apresValidation[0].idArrivee, POINTAGES[0].id, "signature interne d'arrivée conservée");
+assert.equal(apresValidation[0].idDepart, "", "départ à valider exclu");
+assert.equal(apresValidation.every(ligne => ligne.valeurs.length === 10), true, "aucune colonne K:N écrite");
 console.log("exclusion des pointages à valider OK");
 
 /* Réparation d'un bloc hérité corrompu (lignes non signées) + doublons de journal. */
@@ -152,10 +156,25 @@ assert.equal(
 );
 console.log("préservation date/heure locales et tri chronologique OK");
 
+/* Structure A:J : l'ID et l'horodatage restent internes, jamais écrits dans la feuille. */
+assert.equal(COLONNES_SYNTHESE_ENSEIGNANT.length, 10, "10 colonnes A:J attendues");
+assert.deepEqual(
+  COLONNES_SYNTHESE_ENSEIGNANT,
+  ["Date", "Matricule", "Employé", "Département", "Site", "Arrivée", "Départ", "Total heures (ligne)", "Total heures journée", "Méthodes"],
+  "en-tête de la Synthèse Enseignant sans ID ni horodatage",
+);
+assert.equal(
+  attendu.every(ligne => ligne.valeurs.length === 10 && ligne.tsArrivee && ligne.tsDepart),
+  true,
+  "signature gardée en mémoire pour la logique, absente des valeurs exportées",
+);
+
 /* Non-régression : le masque `fields` de Google Sheets expose `sheets.merges`,
    pas `sheets.mergedCells` (400 INVALID_ARGUMENT qui bloquait toute reconstruction). */
 for (const fichier of ["../server/sheets.js", "../worker/sheets.js"]) {
   const source = readFileSync(new URL(fichier, import.meta.url), "utf8");
+  assert.equal(source.includes("COLONNE_SIGNATURE_ENSEIGNANT"), false, `${fichier} ne doit plus masquer K:N`);
+  assert.equal(source.split("hiddenByUser").length - 1, 2, `${fichier} ne doit masquer que J:M dans le journal, aucune colonne dans la synthèse`);
   assert.equal(
     source.includes("sheets.mergedCells"),
     false,
@@ -172,9 +191,116 @@ for (const fichier of ["../server/sheets.js", "../worker/sheets.js"]) {
     `${fichier} ne doit pas utiliser updateBasicFilter (inexistant dans batchUpdate)`,
   );
   assert.equal(
-    source.includes("startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT"),
+    source.includes("startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNES_SYNTHESE_ENSEIGNANT.length"),
     true,
     `${fichier} doit limiter le filtre à la ligne d'en-tête pour autoriser les fusions`,
   );
 }
 console.log("masque de lecture des fusions et filtre Google Sheets OK");
+
+/* Cas multi-utilisateurs entrelacés le même jour : A, B, A, B.
+   Chaque employé doit rester dans UN seul bloc contigu (fusion A:E et I),
+   avec une seule ligne de total journée, quel que soit l'ordre de synchro. */
+const MAT_A = "RHCL-2026-AAAA00000001";
+const MAT_B = "RHCL-2026-BBBB00000002";
+const DONNEES_A = { matricule: MAT_A, employe: "alice a", identite: `${MAT_A} — alice a — Enseignant` };
+const DONNEES_B = { matricule: MAT_B, employe: "bob b", identite: `${MAT_B} — bob b — Enseignant` };
+const ENTRELACES = [
+  { ...DONNEES_A, date_local: "2026-12-24", heure_locale: "09:00", horodatage: "2026-12-24T09:00:00.000Z", id: "a1", type: "arrivee", methode: "visage", poste: "Enseignant", site: "Lomé togo" },
+  { ...DONNEES_A, date_local: "2026-12-24", heure_locale: "09:30", horodatage: "2026-12-24T09:30:00.000Z", id: "a2", type: "depart", methode: "visage", poste: "Enseignant", site: "Lomé togo" },
+  { ...DONNEES_B, date_local: "2026-12-24", heure_locale: "10:00", horodatage: "2026-12-24T10:00:00.000Z", id: "b1", type: "arrivee", methode: "visage", poste: "Enseignant", site: "Lomé togo" },
+  { ...DONNEES_B, date_local: "2026-12-24", heure_locale: "10:20", horodatage: "2026-12-24T10:20:00.000Z", id: "b2", type: "depart", methode: "visage", poste: "Enseignant", site: "Lomé togo" },
+  { ...DONNEES_A, date_local: "2026-12-24", heure_locale: "11:00", horodatage: "2026-12-24T11:00:00.000Z", id: "a3", type: "arrivee", methode: "badge", poste: "Enseignant", site: "Lomé togo" },
+  { ...DONNEES_A, date_local: "2026-12-24", heure_locale: "11:40", horodatage: "2026-12-24T11:40:00.000Z", id: "a4", type: "depart", methode: "badge", poste: "Enseignant", site: "Lomé togo" },
+  { ...DONNEES_B, date_local: "2026-12-24", heure_locale: "12:00", horodatage: "2026-12-24T12:00:00.000Z", id: "b3", type: "arrivee", methode: "badge", poste: "Enseignant", site: "Lomé togo" },
+  { ...DONNEES_B, date_local: "2026-12-24", heure_locale: "12:50", horodatage: "2026-12-24T12:50:00.000Z", id: "b4", type: "depart", methode: "badge", poste: "Enseignant", site: "Lomé togo" },
+];
+
+function ligneJournalFlexible(p) {
+  const ligne = Array.from({ length: COLONNES.length }, () => "");
+  ligne[0] = p.horodatage;
+  ligne[1] = p.poste;
+  ligne[2] = p.type;
+  ligne[3] = p.methode;
+  ligne[4] = p.identite;
+  ligne[5] = p.type === "arrivee" ? "present" : "absent";
+  ligne[6] = p.id;
+  ligne[7] = p.horodatage;
+  ligne[8] = p.site;
+  ligne[9] = "flexible";
+  ligne[10] = "";
+  ligne[11] = p.date_local;
+  ligne[12] = p.heure_locale;
+  return ligne;
+}
+
+const journalEntrelace = ENTRELACES.map(ligneJournalFlexible);
+const attenduEntrelace = reconstruire(journalEntrelace);
+assert.deepEqual(
+  attenduEntrelace.map(ligne => ligne.valeurs.slice(0, 9)),
+  [
+    ["2026-12-24", MAT_A, "alice a", "Enseignant", "Lomé togo", "09:00", "09:30", "00:30", "01:10"],
+    ["", "", "", "", "", "11:00", "11:40", "00:40", ""],
+    ["2026-12-24", MAT_B, "bob b", "Enseignant", "Lomé togo", "10:00", "10:20", "00:20", "01:10"],
+    ["", "", "", "", "", "12:00", "12:50", "00:50", ""],
+  ],
+  "blocs A et B contigus avec un total journée unique par bloc",
+);
+assert.deepEqual(
+  attenduEntrelace.map(ligne => ligne.cleJour),
+  [`2026-12-24|${MAT_A}`, `2026-12-24|${MAT_A}`, `2026-12-24|${MAT_B}`, `2026-12-24|${MAT_B}`],
+  "aucune coupure de bloc entre les paires d'un même employé",
+);
+
+/* Fusions attendues : A:E (colonnes 0..4) et I (colonne 8) sur r2-r3 et r4-r5. */
+const plagesFusionnees = lignes => {
+  const groupes = new Map();
+  lignes.forEach((ligne, index) => {
+    if (!groupes.has(ligne.cleJour)) groupes.set(ligne.cleJour, []);
+    groupes.get(ligne.cleJour).push(index + 2);
+  });
+  const plages = [];
+  for (const numeros of groupes.values()) {
+    if (numeros.length < 2 || !numeros.every((n, i) => i === 0 || n === numeros[i - 1] + 1)) continue;
+    for (const col of [0, 1, 2, 3, 4, 8]) plages.push(`col${col}:r${numeros[0]}-${numeros[numeros.length - 1]}`);
+  }
+  return plages.sort();
+};
+assert.deepEqual(
+  plagesFusionnees(attenduEntrelace),
+  ["col0:r2-3", "col0:r4-5", "col1:r2-3", "col1:r4-5", "col2:r2-3", "col2:r4-5", "col3:r2-3", "col3:r4-5", "col4:r2-3", "col4:r4-5", "col8:r2-3", "col8:r4-5"],
+  "12 fusions verticales attendues (2 blocs × 6 colonnes)",
+);
+
+/* Invariance par permutation : 200 mélanges déterministes + ordre inversé. */
+let graine = 20261224;
+const aleatoire = () => {
+  graine = (graine * 1664525 + 1013904223) >>> 0;
+  return graine / 4294967296;
+};
+for (const ordre of [journalEntrelace.slice().reverse(), ...Array.from({ length: 200 }, () => {
+  const copie = [...journalEntrelace];
+  for (let i = copie.length - 1; i > 0; i--) {
+    const j = Math.floor(aleatoire() * (i + 1));
+    [copie[i], copie[j]] = [copie[j], copie[i]];
+  }
+  return copie;
+})]) {
+  assert.deepEqual(
+    reconstruire(ordre).map(ligne => ligne.valeurs),
+    attenduEntrelace.map(ligne => ligne.valeurs),
+    "l'ordre de synchronisation ne doit jamais scinder un bloc ni modifier les totaux",
+  );
+}
+console.log("cas multi-utilisateurs entrelacés (A, B, A, B) : 201 ordres vérifiés, blocs/fusions/totaux OK");
+
+/* Les deux miroirs (Worker + serveur Node) doivent regrouper les blocs. */
+for (const fichier of ["../server/sheets.js", "../worker/sheets.js"]) {
+  const source = readFileSync(new URL(fichier, import.meta.url), "utf8");
+  assert.equal(
+    source.includes("regrouperLignesEnseignantParBloc(etat)"),
+    true,
+    `${fichier} doit regrouper les lignes par bloc avant l'écriture`,
+  );
+}
+console.log("regroupement actif dans les deux miroirs Google Sheets OK");

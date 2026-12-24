@@ -55,10 +55,10 @@ export const COLONNES_SYNTHESE = [
   "Site",
 ];
 
-/** Structure enseignant (flexible) : une ligne par paire arrivée/départ.
- *  Les colonnes K:N (masquées dans l'onglet) signent chaque ligne avec l'ID et
- *  l'horodatage exact des pointages qui l'ont produite : chaque pointage reste
- *  attaché à sa propre ligne, quel que soit l'ordre des lots de synchronisation. */
+/** Structure enseignant (flexible) : une ligne par paire arrivée/départ (A:J).
+ *  L'ID et l'horodatage exact des pointages sont conservés uniquement en mémoire
+ *  dans l'état de reconstruction (jamais écrits dans la feuille) : chaque pointage
+ *  reste attaché à sa propre ligne, quel que soit l'ordre des lots de synchronisation. */
 export const COLONNES_SYNTHESE_ENSEIGNANT = [
   "Date",
   "Matricule",
@@ -70,14 +70,7 @@ export const COLONNES_SYNTHESE_ENSEIGNANT = [
   "Total heures (ligne)",
   "Total heures journée",
   "Méthodes",
-  "ID Arrivée",
-  "ID Départ",
-  "Horodatage Arrivée",
-  "Horodatage Départ",
 ];
-
-/** Index de la première colonne de signature masquée (K). */
-export const COLONNE_SIGNATURE_ENSEIGNANT = 10;
 
 const INDEX_HEURE = { arrivee: 3, pause: 4, reprise: 5, depart: 6 };
 const LIBELLES_TYPE = { arrivee: "Arrivée", pause: "Pause", reprise: "Reprise", depart: "Départ" };
@@ -299,10 +292,15 @@ export function creerEtatSyntheseEnseignant(existantes = []) {
         if (!valeurs[3]) valeurs[3] = dernierDepartement;
         if (!valeurs[4]) valeurs[4] = dernierSite;
       }
+      const source = item.valeurs || [];
       return {
         numero: item.numero ?? null,
         valeurs,
         cleJour: (date || matricule) ? cleJourEnseignant(date, matricule) : derniereCle,
+        idArrivee: String(item.idArrivee ?? source[10] ?? ""),
+        idDepart: String(item.idDepart ?? source[11] ?? ""),
+        tsArrivee: String(item.tsArrivee ?? source[12] ?? ""),
+        tsDepart: String(item.tsDepart ?? source[13] ?? ""),
         touche: false,
         surlignerArrivee: false,
         surlignerDepart: false,
@@ -311,11 +309,15 @@ export function creerEtatSyntheseEnseignant(existantes = []) {
   };
 }
 
-function ligneEnseignantPourEtat(etat, cleJour, valeurs) {
+function ligneEnseignantPourEtat(etat, cleJour, valeurs, signature = {}) {
   return {
     numero: null,
     valeurs,
     cleJour,
+    idArrivee: String(signature.idArrivee || ""),
+    idDepart: String(signature.idDepart || ""),
+    tsArrivee: String(signature.tsArrivee || ""),
+    tsDepart: String(signature.tsDepart || ""),
     touche: true,
     surlignerArrivee: false,
     surlignerDepart: false,
@@ -416,7 +418,7 @@ export function appliquerPointageEnseignant(etat, pointage) {
   if (pointage.type === "arrivee") {
     /* Rejeu d'une arrivée déjà signée : simple mise à jour des métadonnées. */
     if (id) {
-      const signee = etat.lignes.find(ligne => correspond(ligne) && ligne.valeurs[10] === id);
+      const signee = etat.lignes.find(ligne => correspond(ligne) && ligne.idArrivee === id);
       if (signee) {
         actualiserMeta(signee);
         ajouterMethode(signee.valeurs, pointage, 9);
@@ -432,17 +434,17 @@ export function appliquerPointageEnseignant(etat, pointage) {
         .filter(
           ligne =>
             correspond(ligne) &&
-            !ligne.valeurs[10] &&
-            ligne.valeurs[11] &&
-            String(ligne.valeurs[13] || "") > ts,
+            !ligne.idArrivee &&
+            ligne.idDepart &&
+            String(ligne.tsDepart || "") > ts,
         )
         .sort((a, b) =>
-          String(a.valeurs[13] || "").localeCompare(String(b.valeurs[13] || "")),
+          String(a.tsDepart || "").localeCompare(String(b.tsDepart || "")),
         )[0];
       if (enAttente) {
         enAttente.valeurs[5] = heure;
-        enAttente.valeurs[10] = id;
-        enAttente.valeurs[12] = ts;
+        enAttente.idArrivee = id;
+        enAttente.tsArrivee = ts;
         enAttente.valeurs[7] = heuresTravaillees(heure, enAttente.valeurs[6]);
         enAttente.surlignerArrivee = false;
         enAttente.touche = true;
@@ -458,12 +460,12 @@ export function appliquerPointageEnseignant(etat, pointage) {
     for (const ligne of etat.lignes) {
       if (!correspond(ligne)) continue;
       if (normaliserHeure(ligne.valeurs[6])) continue;
-      const debut = String(ligne.valeurs[12] || "");
+      const debut = String(ligne.tsArrivee || "");
       if (ts && debut && debut >= ts) continue;
       ligne.valeurs[6] = NON_MARQUE;
       ligne.valeurs[7] = "";
-      ligne.valeurs[11] = "";
-      ligne.valeurs[13] = "";
+      ligne.idDepart = "";
+      ligne.tsDepart = "";
       ligne.surlignerDepart = true;
       ligne.touche = true;
     }
@@ -475,15 +477,13 @@ export function appliquerPointageEnseignant(etat, pointage) {
     valeurs[3] = poste;
     valeurs[4] = site;
     valeurs[5] = heure;
-    valeurs[10] = id;
-    valeurs[12] = ts;
     ajouterMethode(valeurs, pointage, 9);
-    touche = ligneEnseignantPourEtat(etat, cleJour, valeurs);
+    touche = ligneEnseignantPourEtat(etat, cleJour, valeurs, { idArrivee: id, tsArrivee: ts });
     etat.lignes.push(touche);
   } else if (pointage.type === "depart") {
     /* Rejeu d'un départ déjà signé : simple mise à jour des métadonnées. */
     if (id) {
-      const signee = etat.lignes.find(ligne => correspond(ligne) && ligne.valeurs[11] === id);
+      const signee = etat.lignes.find(ligne => correspond(ligne) && ligne.idDepart === id);
       if (signee) {
         actualiserMeta(signee);
         ajouterMethode(signee.valeurs, pointage, 9);
@@ -497,12 +497,12 @@ export function appliquerPointageEnseignant(etat, pointage) {
     for (const ligne of etat.lignes) {
       if (!correspond(ligne)) continue;
       if (normaliserHeure(ligne.valeurs[6])) continue;
-      const debut = String(ligne.valeurs[12] || "");
+      const debut = String(ligne.tsArrivee || "");
       if (ts && debut && debut > ts) continue;
       if (
         !ouverte ||
-        debut > String(ouverte.valeurs[12] || "") ||
-        (!debut && String(ouverte.valeurs[12] || ""))
+        debut > String(ouverte.tsArrivee || "") ||
+        (!debut && String(ouverte.tsArrivee || ""))
       ) {
         ouverte = ligne;
       }
@@ -510,8 +510,8 @@ export function appliquerPointageEnseignant(etat, pointage) {
 
     if (ouverte) {
       ouverte.valeurs[6] = heure;
-      ouverte.valeurs[11] = id;
-      ouverte.valeurs[13] = ts;
+      ouverte.idDepart = id;
+      ouverte.tsDepart = ts;
       ouverte.valeurs[7] = heuresTravaillees(ouverte.valeurs[5], heure);
       ouverte.surlignerDepart = false;
       ouverte.touche = true;
@@ -532,10 +532,8 @@ export function appliquerPointageEnseignant(etat, pointage) {
     valeurs[5] = NON_MARQUE;
     valeurs[6] = heure;
     valeurs[7] = "";
-    valeurs[11] = id;
-    valeurs[13] = ts;
     ajouterMethode(valeurs, pointage, 9);
-    touche = ligneEnseignantPourEtat(etat, cleJour, valeurs);
+    touche = ligneEnseignantPourEtat(etat, cleJour, valeurs, { idDepart: id, tsDepart: ts });
     touche.surlignerArrivee = true;
     etat.lignes.push(touche);
   } else {
@@ -602,6 +600,53 @@ export function recalculerTotalJourneeEnseignant(etat, cleJour) {
       }
     }
   });
+}
+
+/**
+ * Regroupe toutes les lignes d'un même bloc Date + Matricule en un bloc contigu.
+ * Le journal étant trié globalement par horodatage, deux employés actifs le même
+ * jour s'entrelacent : sans regroupement, leurs paires ne sont plus contiguës,
+ * les fusions verticales sont ignorées et le total journée est scindé.
+ * Blocs ordonnés par date, premier horodatage puis clé ; paires chronologiques
+ * à l'intérieur de chaque bloc. Le résultat ne dépend pas de l'ordre des lots.
+ */
+export function regrouperLignesEnseignantParBloc(etat) {
+  const blocs = new Map();
+  for (const ligne of etat.lignes) {
+    if (!blocs.has(ligne.cleJour)) blocs.set(ligne.cleJour, []);
+    blocs.get(ligne.cleJour).push(ligne);
+  }
+  const premierHorodatage = lignes => {
+    let premier = "";
+    for (const ligne of lignes) {
+      for (const valeur of [ligne.tsArrivee, ligne.tsDepart]) {
+        const ts = String(valeur || "");
+        if (ts && (!premier || ts < premier)) premier = ts;
+      }
+    }
+    return premier;
+  };
+  const ordre = [...blocs.keys()].sort((a, b) => {
+    const dateA = String(a.split("|")[0] || "");
+    const dateB = String(b.split("|")[0] || "");
+    if (dateA !== dateB) return dateA < dateB ? -1 : 1;
+    const tsA = premierHorodatage(blocs.get(a));
+    const tsB = premierHorodatage(blocs.get(b));
+    if (tsA !== tsB) return tsA < tsB ? -1 : 1;
+    return a.localeCompare(b);
+  });
+  etat.lignes = [];
+  for (const cle of ordre) {
+    const lignes = blocs.get(cle);
+    lignes.sort((a, b) => {
+      const ta = String(a.tsArrivee || a.tsDepart || "");
+      const tb = String(b.tsArrivee || b.tsDepart || "");
+      return ta < tb ? -1 : ta > tb ? 1 : 0;
+    });
+    etat.lignes.push(...lignes);
+  }
+  for (const cle of ordre) recalculerTotalJourneeEnseignant(etat, cle);
+  return etat;
 }
 
 /* -------------------------------------------------------------------------- */

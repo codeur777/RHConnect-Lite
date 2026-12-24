@@ -17,7 +17,6 @@ import {
   COLONNES,
   COLONNES_SYNTHESE,
   COLONNES_SYNTHESE_ENSEIGNANT,
-  COLONNE_SIGNATURE_ENSEIGNANT,
   NOM_SYNTHESE,
   NOM_SYNTHESE_EMPLOYE,
   NOM_SYNTHESE_ENSEIGNANT,
@@ -30,6 +29,7 @@ import {
   migrerLigneSynthese,
   normaliserHeure,
   pointagesDepuisJournal,
+  regrouperLignesEnseignantParBloc,
   sansFormule,
 } from "./sheets-core.js";
 
@@ -40,7 +40,6 @@ export {
   COLONNES,
   COLONNES_SYNTHESE,
   COLONNES_SYNTHESE_ENSEIGNANT,
-  COLONNE_SIGNATURE_ENSEIGNANT,
   NOM_SYNTHESE,
   NOM_SYNTHESE_EMPLOYE,
   NOM_SYNTHESE_ENSEIGNANT,
@@ -53,6 +52,7 @@ export {
   migrerLigneSynthese,
   normaliserHeure,
   pointagesDepuisJournal,
+  regrouperLignesEnseignantParBloc,
   sansFormule,
 };
 
@@ -390,6 +390,7 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
   const pointagesChrono = pointagesDepuisJournal(lignesJournal, postesFlexibles);
   const etat = creerEtatSyntheseEnseignant([]);
   for (const pointage of pointagesChrono) appliquerPointageEnseignant(etat, pointage);
+  regrouperLignesEnseignantParBloc(etat);
   const toutesLignes = etat.lignes.map(ligne => ligne.valeurs.map(sansFormule));
 
   const metadonnees = await client.request({
@@ -462,13 +463,6 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
           fields: "userEnteredFormat(backgroundColor,textFormat)",
         },
       },
-      {
-        updateDimensionProperties: {
-          range: { sheetId, dimension: "COLUMNS", startIndex: COLONNE_SIGNATURE_ENSEIGNANT, endIndex: nbCols },
-          properties: { hiddenByUser: true },
-          fields: "hiddenByUser",
-        },
-      },
     ];
     /* Un filtre couvrant les lignes de données empêche les fusions Google
        Sheets (« You can't merge cells over a filtered row ») et peut masquer
@@ -481,13 +475,13 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
         data: {
           requests: [{
             setBasicFilter: {
-              filter: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } },
+              filter: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNES_SYNTHESE_ENSEIGNANT.length } },
             },
           }],
         },
       });
     } else if (!filtre) {
-      misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNE_SIGNATURE_ENSEIGNANT } } } });
+      misesEnPage.push({ setBasicFilter: { filter: { range: { sheetId, startRowIndex: 0, endRowIndex: 1, startColumnIndex: 0, endColumnIndex: COLONNES_SYNTHESE_ENSEIGNANT.length } } } });
     }
     if (toutesLignes.length) {
       misesEnPage.push({

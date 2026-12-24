@@ -204,7 +204,11 @@ export default function Parametres() {
       toast.erreur("Lien ou identifiant de classeur invalide.");
       return;
     }
-    const sheetName = nouveauSheetNom.trim() || "Sheet1";
+    const sheetName = nouveauSheetNom.trim();
+    if (!sheetName) {
+      toast.erreur("Nom de la feuille (onglet) requis.");
+      return;
+    }
     setOccupeSheet(true);
     try {
       const resultat = await testerClasseur(
@@ -437,8 +441,11 @@ export default function Parametres() {
               </p>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <label className="text-sm sm:col-span-2">
-                  <span className="font-medium text-gray-700 dark:text-gray-200">Lien ou identifiant du classeur</span>
+                  <span className="font-medium text-gray-700 dark:text-gray-200">
+                    Lien ou identifiant du classeur <span className="text-red-500">*</span>
+                  </span>
                   <input
+                    required
                     value={nouveauSheetUrl}
                     onChange={e => setNouveauSheetUrl(e.target.value)}
                     placeholder="https://docs.google.com/spreadsheets/d/..."
@@ -446,8 +453,11 @@ export default function Parametres() {
                   />
                 </label>
                 <label className="text-sm">
-                  <span className="font-medium text-gray-700 dark:text-gray-200">Nom de la feuille (onglet)</span>
+                  <span className="font-medium text-gray-700 dark:text-gray-200">
+                    Nom de la feuille (onglet) <span className="text-red-500">*</span>
+                  </span>
                   <input
+                    required
                     value={nouveauSheetNom}
                     onChange={e => setNouveauSheetNom(e.target.value)}
                     placeholder="Sheet1"
@@ -459,7 +469,12 @@ export default function Parametres() {
                 <button
                   type="button"
                   onClick={testerNouveauSheet}
-                  disabled={occupeSheet || !configuration}
+                  disabled={
+                    occupeSheet ||
+                    !configuration ||
+                    !nouveauSheetUrl.trim() ||
+                    !nouveauSheetNom.trim()
+                  }
                   className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
                 >
                   {occupeSheet ? "Vérification..." : "Tester le classeur"}
