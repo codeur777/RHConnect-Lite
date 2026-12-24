@@ -541,7 +541,7 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
   const toutesLignes = etat.lignes.map(ligne => ligne.valeurs.map(sansFormule));
 
   const metadonnees = await googleFetch(client, {
-    url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title,sheets.basicFilter,sheets.mergedCells`,
+    url: `${urlClasseur(spreadsheetId)}?fields=sheets.properties.sheetId,sheets.properties.title,sheets.basicFilter,sheets.merges`,
   });
   let onglet = (metadonnees.data?.sheets || []).find(item => item.properties?.title === NOM_SYNTHESE_ENSEIGNANT);
   if (!onglet) {
@@ -560,7 +560,7 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
   const ancienDernier = (lecture.data?.values || []).length + 1;
 
   try {
-    const preparation = (onglet.mergedCells || []).map(range => ({ unmergeCells: { range } }));
+    const preparation = (onglet.merges || onglet.mergedCells || []).map(range => ({ unmergeCells: { range } }));
     if (preparation.length) {
       await googleFetch(client, { url: `${urlClasseur(spreadsheetId)}:batchUpdate`, method: "POST", data: { requests: preparation } });
     }
@@ -669,8 +669,7 @@ async function ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, pointa
   return { ok: true, lignes: toutesLignes.length };
 }
 
-async function ecrireSynthese(env, client, spreadsheetId, sheetName, pointages) {
-  if (!pointages.length) return { ok: true, lignes: 0, en_retard: 0 };
+async function ecrireSynthese(env, client, spreadsheetId, sheetName, pointages, forcerEnseignant = false) {
   const standards = [];
   const flexibles = [];
   for (const p of pointages) (estPointageFlexible(p) ? flexibles : standards).push(p);
@@ -679,7 +678,7 @@ async function ecrireSynthese(env, client, spreadsheetId, sheetName, pointages) 
     try { resultats.push({ nom: NOM_SYNTHESE_EMPLOYE, ...(await ecrireSyntheseEmploye(env, client, spreadsheetId, standards)) }); }
     catch (e) { resultats.push({ nom: NOM_SYNTHESE_EMPLOYE, ok: false, message: String(e.message || e) }); }
   }
-  if (flexibles.length) {
+  if (flexibles.length || forcerEnseignant) {
     try { resultats.push({ nom: NOM_SYNTHESE_ENSEIGNANT, ...(await ecrireSyntheseEnseignant(client, spreadsheetId, sheetName, flexibles)) }); }
     catch (e) { resultats.push({ nom: NOM_SYNTHESE_ENSEIGNANT, ok: false, message: String(e.message || e) }); }
   }
@@ -883,7 +882,14 @@ export async function ecrireLignes(
 
   let synthese;
   try {
-    synthese = await ecrireSynthese(env, client, spreadsheetId, sheetName, pointagesSynthese);
+    synthese = await ecrireSynthese(
+      env,
+      client,
+      spreadsheetId,
+      sheetName,
+      pointagesSynthese,
+      pointages.some(estPointageFlexible),
+    );
   } catch (erreur) {
     synthese = { ok: false, message: String(erreur.message || erreur) };
     await journaliser(

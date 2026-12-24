@@ -6,6 +6,7 @@
  * Exécution : node scripts/test-synthese-enseignant.mjs
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   COLONNES,
   appliquerPointageEnseignant,
@@ -150,3 +151,20 @@ assert.equal(
   "tri chronologique exact",
 );
 console.log("préservation date/heure locales et tri chronologique OK");
+
+/* Non-régression : le masque `fields` de Google Sheets expose `sheets.merges`,
+   pas `sheets.mergedCells` (400 INVALID_ARGUMENT qui bloquait toute reconstruction). */
+for (const fichier of ["../server/sheets.js", "../worker/sheets.js"]) {
+  const source = readFileSync(new URL(fichier, import.meta.url), "utf8");
+  assert.equal(
+    source.includes("sheets.mergedCells"),
+    false,
+    `${fichier} ne doit pas demander sheets.mergedCells dans fields`,
+  );
+  assert.equal(
+    source.includes("sheets.basicFilter,sheets.merges"),
+    true,
+    `${fichier} doit demander sheets.merges dans fields`,
+  );
+}
+console.log("masque de lecture des fusions Google Sheets OK");
