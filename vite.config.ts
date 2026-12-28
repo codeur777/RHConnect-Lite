@@ -3,6 +3,7 @@ import { join, relative, resolve } from "node:path";
 import { defineConfig, type Plugin, type PreviewServer, type ViteDevServer } from "vite";
 import react from "@vitejs/plugin-react";
 import svgr from "vite-plugin-svgr";
+import { NOTES_LIVRAISONS } from "./src/lib/notesVersion";
 
 // https://vite.dev/config/
 const PAQUET = JSON.parse(
@@ -61,9 +62,10 @@ function fichierVersion(): Plugin {
       dossier = resolve(configuration.root, configuration.build.outDir);
     },
     closeBundle() {
+      const notes = NOTES_LIVRAISONS.find(item => item.version === VERSION_APP)?.notes ?? [];
       writeFileSync(
         join(dossier, "version.json"),
-        `${JSON.stringify({ version: VERSION_APP, buildDate: DATE_BUILD }, null, 2)}\n`,
+        `${JSON.stringify({ version: VERSION_APP, buildDate: DATE_BUILD, notes, historique: NOTES_LIVRAISONS }, null, 2)}\n`,
       );
 
       const cheminServiceWorker = join(dossier, "sw.js");

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
+import MiseAJourDialog from "../../components/common/MiseAJourDialog";
 import MotDePasseInput from "../../components/common/MotDePasseInput";
 import ParametresGate from "../../components/pointage/ParametresGate";
 import { useToast } from "../../context/toast";
@@ -27,7 +28,12 @@ import {
 } from "../../lib/empreinte";
 import { exporterPointagesXlsx } from "../../lib/export";
 import { etatSynchronisation, synchroniserMaintenant } from "../../lib/sync";
-import { appliquerMiseAJour, VERSION_AFFICHEE } from "../../lib/version";
+import {
+  appliquerMiseAJour,
+  lireVersionDistante,
+  VERSION_AFFICHEE,
+  type VersionDistante,
+} from "../../lib/version";
 
 interface EmployeLigne {
   id: string;
@@ -80,6 +86,9 @@ export default function Parametres() {
   const [codeRenouvellement, setCodeRenouvellement] = useState("");
   const [occupeActivation, setOccupeActivation] = useState(false);
   const [occupeMaj, setOccupeMaj] = useState(false);
+  const [popupMajOuvert, setPopupMajOuvert] = useState(false);
+  const [versionDistanteMaj, setVersionDistanteMaj] = useState<VersionDistante | null>(null);
+  const [chargementInfosMaj, setChargementInfosMaj] = useState(false);
   const [nouveauSheetUrl, setNouveauSheetUrl] = useState("");
   const [nouveauSheetNom, setNouveauSheetNom] = useState("");
   const [occupeSheet, setOccupeSheet] = useState(false);
@@ -339,13 +348,34 @@ export default function Parametres() {
     }
   }
 
-  async function mettreAJourApplication() {
+  async function ouvrirPopupMiseAJour() {
+    if (!majPossible || occupeMaj) return;
+    setPopupMajOuvert(true);
+    setVersionDistanteMaj(null);
+    setChargementInfosMaj(true);
+    try {
+      const distante = await lireVersionDistante();
+      setVersionDistanteMaj(distante);
+    } finally {
+      setChargementInfosMaj(false);
+    }
+  }
+
+  async function validerMiseAJourApplication() {
+    if (!majPossible || occupeMaj) return;
     setOccupeMaj(true);
     try {
       const resultat = await appliquerMiseAJour();
-      if (resultat === "a_jour") toast.succes("L'application est déjà à jour.");
-    } catch {
-      toast.erreur("Une erreur est survenue. Réessayez.");
+      if (resultat === "a_jour") {
+        toast.succes("L'application est déjà à jour.");
+        setPopupMajOuvert(false);
+      }
+    } catch (erreur) {
+      toast.erreur(
+        erreur instanceof Error && erreur.message
+          ? erreur.message
+          : "Une erreur est survenue. Réessayez.",
+      );
     } finally {
       setOccupeMaj(false);
     }
@@ -546,11 +576,11 @@ export default function Parametres() {
               </button>
               <button
                 type="button"
-                onClick={mettreAJourApplication}
+                onClick={() => void ouvrirPopupMiseAJour()}
                 disabled={!majPossible || occupeMaj}
                 title={
                   majPossible
-                    ? "Installer la version disponible"
+                    ? "Voir les nouveautés et valider la mise à jour"
                     : "Les mises à jour ne sont pas autorisées pour ce code ou la date limite est dépassée."
                 }
                 className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
@@ -790,6 +820,16 @@ export default function Parametres() {
         confirmation="Confirmer le changement"
         onConfirmer={appliquerNouveauSheet}
         onAnnuler={() => setConfirmerSheet(null)}
+      />
+      <MiseAJourDialog
+        ouvert={popupMajOuvert}
+        distante={versionDistanteMaj}
+        chargementInfos={chargementInfosMaj}
+        occupe={occupeMaj}
+        onValider={validerMiseAJourApplication}
+        onAnnuler={() => {
+          if (!occupeMaj) setPopupMajOuvert(false);
+        }}
       />
     </div>
   );

@@ -7,6 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
+import type { LivraisonNotes } from "./notesVersion";
 
 export const VERSION_APP = __VERSION_APP__;
 export const DATE_BUILD = __DATE_BUILD__;
@@ -17,16 +18,36 @@ export const VERSION_AFFICHEE = `v${VERSION_APP} · ${DATE_BUILD}`;
 export interface VersionDistante {
   version: string;
   buildDate: string;
+  notes?: string[];
+  historique?: LivraisonNotes[];
 }
 
 /** Lit `version.json` sur le réseau (le service worker ne le met pas en cache). */
 export async function lireVersionDistante(): Promise<VersionDistante | null> {
   try {
-    const reponse = await fetch("/version.json", { cache: "no-store" });
+    const reponse = await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" });
     if (!reponse.ok) return null;
     const corps = (await reponse.json()) as Partial<VersionDistante>;
     if (typeof corps.version !== "string") return null;
-    return { version: corps.version, buildDate: String(corps.buildDate ?? "") };
+    const notes = Array.isArray(corps.notes)
+      ? corps.notes.filter((item): item is string => typeof item === "string")
+      : undefined;
+    const historique = Array.isArray(corps.historique)
+      ? corps.historique
+          .filter(
+            (item): item is LivraisonNotes =>
+              Boolean(item) &&
+              typeof item.version === "string" &&
+              Array.isArray(item.notes),
+          )
+          .map(item => ({
+            version: item.version,
+            notes: item.notes.filter(
+              (ligne): ligne is string => typeof ligne === "string",
+            ),
+          }))
+      : undefined;
+    return { version: corps.version, buildDate: String(corps.buildDate ?? ""), notes, historique };
   } catch {
     return null;
   }

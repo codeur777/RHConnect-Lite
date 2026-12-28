@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import SyntheseDialog from "../../components/common/SyntheseDialog";
 import ValidationPointageDialog from "../../components/common/ValidationPointageDialog";
 import { useToast } from "../../context/toast";
-import { DownloadIcon } from "../../icons";
+import { CloseLineIcon, DownloadIcon, TableIcon, TimeIcon } from "../../icons";
 import { listerPointages, type Pointage } from "../../lib/employes";
 import { exporterPointagesXlsx } from "../../lib/export";
+import { modesSyntheseDisponibles, type TypeSynthese } from "../../lib/synthese";
+import { chargerDonneesSyntheseLocale } from "../../lib/syntheseLocale";
 import { compterValidationsEnAttente, synchroniserMaintenant } from "../../lib/sync";
 
 function dateFr(valeur: string | null) {
@@ -92,6 +96,10 @@ export default function Pointages() {
   const [pointageAValider, setPointageAValider] = useState<Pointage | null>(null);
   const [limiteFlexibles, setLimiteFlexibles] = useState(5);
   const [limiteGlobales, setLimiteGlobales] = useState(10);
+  const [syntheseOuverte, setSyntheseOuverte] = useState<TypeSynthese | null>(null);
+  const [deuxTypesSynthese, setDeuxTypesSynthese] = useState(false);
+  const [choixSyntheseOuvert, setChoixSyntheseOuvert] = useState(false);
+  const [chargementSynthese, setChargementSynthese] = useState(false);
 
   const actualiser = useCallback(() => {
     Promise.all([listerPointages(), compterValidationsEnAttente()])
@@ -136,6 +144,35 @@ export default function Pointages() {
     }
   }
 
+  /**
+   * « Voir la synthèse » : popup de choix uniquement si le site possède réellement
+   * les deux types de synthèse (standard et flexible). Sinon ouverture directe.
+   */
+  async function ouvrirSynthese() {
+    if (chargementSynthese) return;
+    setChargementSynthese(true);
+    try {
+      const donnees = await chargerDonneesSyntheseLocale();
+      const { standard, flexible } = modesSyntheseDisponibles(
+        donnees.pointages,
+        donnees.modesPostesActifs,
+      );
+      const deux = standard && flexible;
+      setDeuxTypesSynthese(deux);
+      if (deux) {
+        setChoixSyntheseOuvert(true);
+      } else if (flexible || (!standard && donnees.typeSociete === "universite")) {
+        setSyntheseOuverte("enseignant");
+      } else {
+        setSyntheseOuverte("employe");
+      }
+    } catch (e) {
+      toast.erreur(e instanceof Error ? e.message : String(e));
+    } finally {
+      setChargementSynthese(false);
+    }
+  }
+
   const nombreAValider = pointages.filter(
     pointage => pointage.statut_validation === "a_valider",
   ).length;
@@ -166,6 +203,15 @@ export default function Pointages() {
           </p>
         </div>
         <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => void ouvrirSynthese()}
+            disabled={chargementSynthese}
+            className="inline-flex items-center gap-2 rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+          >
+            <TableIcon className="size-4" aria-hidden="true" />
+            {chargementSynthese ? "Ouverture…" : "Voir la synthèse"}
+          </button>
           <button
             type="button"
             onClick={synchroniser}
@@ -361,6 +407,129 @@ export default function Pointages() {
           actualiser();
         }}
       />
+
+      <ChoixSyntheseDialog
+        ouvert={choixSyntheseOuvert}
+        onFermer={() => setChoixSyntheseOuvert(false)}
+        onChoisir={type => {
+          setChoixSyntheseOuvert(false);
+          setSyntheseOuverte(type);
+        }}
+      />
+
+      <SyntheseDialog
+        type={syntheseOuverte}
+        deuxTypes={deuxTypesSynthese}
+        onChangerType={type => setSyntheseOuverte(type)}
+        onFermer={() => setSyntheseOuverte(null)}
+      />
     </div>
+  );
+}
+
+interface PropsChoixSynthese {
+  ouvert: boolean;
+  onChoisir: (type: TypeSynthese) => void;
+  onFermer: () => void;
+}
+
+/** Popup de choix affiché uniquement lorsque le site possède les deux types. */
+function ChoixSyntheseDialog({ ouvert, onChoisir, onFermer }: PropsChoixSynthese) {
+  const boutonEmploye = useRef<HTMLButtonElement>(null);
+  const fermerRef = useRef(onFermer);
+  fermerRef.current = onFermer;
+
+  useEffect(() => {
+    if (!ouvert) return;
+    const gererTouche = (evenement: KeyboardEvent) => {
+      if (evenement.key === "Escape") fermerRef.current();
+    };
+    document.addEventListener("keydown", gererTouche);
+    boutonEmploye.current?.focus();
+    return () => document.removeEventListener("keydown", gererTouche);
+  }, [ouvert]);
+
+  if (!ouvert) return null;
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[96] flex items-center justify-center bg-black/60 p-4"
+      onMouseDown={evenement => {
+        if (evenement.target === evenement.currentTarget) onFermer();
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="choix-synthese-titre"
+        className="w-full max-w-lg rounded-2xl bg-white p-6 shadow-2xl dark:bg-gray-900"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 id="choix-synthese-titre" className="text-lg font-semibold text-gray-900 dark:text-white">
+              Quelle synthèse afficher ?
+            </h2>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              Ce site possède les deux types de postes (standard et flexible). Choisissez la
+              synthèse à consulter.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onFermer}
+            aria-label="Fermer"
+            className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+          >
+            <CloseLineIcon className="size-5" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          <button
+            ref={boutonEmploye}
+            type="button"
+            onClick={() => onChoisir("employe")}
+            className="flex flex-col items-start rounded-xl border-2 border-gray-200 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50/40 dark:border-gray-700 dark:hover:border-brand-400 dark:hover:bg-brand-950/20"
+          >
+            <span className="flex size-10 items-center justify-center rounded-full bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+              <TableIcon className="size-5" aria-hidden="true" />
+            </span>
+            <span className="mt-3 text-base font-semibold text-gray-900 dark:text-white">
+              Synthèse employé
+            </span>
+            <span className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+              Postes standards : arrivée, pause, reprise, départ, retards et heures travaillées.
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onChoisir("enseignant")}
+            className="flex flex-col items-start rounded-xl border-2 border-gray-200 p-4 text-left transition hover:border-brand-500 hover:bg-brand-50/40 dark:border-gray-700 dark:hover:border-brand-400 dark:hover:bg-brand-950/20"
+          >
+            <span className="flex size-10 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+              <TimeIcon className="size-5" aria-hidden="true" />
+            </span>
+            <span className="mt-3 text-base font-semibold text-gray-900 dark:text-white">
+              Synthèse enseignant
+            </span>
+            <span className="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">
+              Postes flexibles : paires arrivée/départ, total par ligne et total par journée.
+            </span>
+          </button>
+        </div>
+
+        <div className="mt-5 flex justify-end">
+          <button
+            type="button"
+            onClick={onFermer}
+            className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+          >
+            Annuler
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }

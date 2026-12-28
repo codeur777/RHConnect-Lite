@@ -146,7 +146,7 @@ self.addEventListener("fetch", evenement => {
   if (url.pathname === "/version.json") {
     evenement.respondWith(
       fetch(requete, { cache: "no-store" }).catch(() =>
-        caches.match(requete, { ignoreVary: true }).then(cachee => cachee || Response.error()),
+        caches.match(requete, { ignoreVary: true, ignoreSearch: true }).then(cachee => cachee || Response.error()),
       ),
     );
     return;
