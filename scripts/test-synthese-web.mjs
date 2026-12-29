@@ -246,7 +246,7 @@ assert.deepEqual(
 );
 
 /* Notes de version. */
-assert.ok(NOTES_LIVRAISONS[0].version === "1.2.20");
+assert.ok(NOTES_LIVRAISONS[0].version === "1.2.21");
 assert.ok(comparerVersionsSemantiques("1.2.20", "1.2.9") > 0);
 assert.ok(comparerVersionsSemantiques("1.2.10", "1.2.9") > 0);
 assert.equal(comparerVersionsSemantiques("1.2.20", "1.2.20"), 0);
@@ -256,6 +256,12 @@ const intermediaires = selectionnerNotesMiseAJour({
   historique: NOTES_LIVRAISONS,
 });
 assert.deepEqual(intermediaires.map(i => i.version), ["1.2.20", "1.2.19"]);
+const vers1221 = selectionnerNotesMiseAJour({
+  versionInstallee: "1.2.20",
+  versionDistante: "1.2.21",
+  historique: NOTES_LIVRAISONS,
+});
+assert.deepEqual(vers1221.map(i => i.version), ["1.2.21"]);
 const depuisServeur = selectionnerNotesMiseAJour({
   versionInstallee: "1.2.19",
   versionDistante: "1.2.25",

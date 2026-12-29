@@ -12,6 +12,7 @@ import Aide from "./pages/Administration/Aide";
 import Postes from "./pages/Administration/Postes";
 import ListePostes from "./pages/Administration/ListePostes";
 import Pointages from "./pages/Administration/Pointages";
+import Synthese from "./pages/Administration/Synthese";
 import Notifications from "./pages/Administration/Notifications";
 import Pointage from "./pages/Pointage/Pointage";
 import Wizard from "./pages/Configuration/Wizard";
@@ -43,8 +44,9 @@ export default function App() {
                 <Route path="/postes" element={<Postes />} />
                 <Route path="/postes/liste" element={<ListePostes />} />
                 <Route path="/pointages" element={<Pointages />} />
+                <Route path="/synthese" element={<Synthese />} />
                 <Route path="/notifications" element={<Notifications />} />
-              <Route path="/aide" element={<Aide />} />
+                <Route path="/aide" element={<Aide />} />
               </Route>
             </Route>
           </Route>

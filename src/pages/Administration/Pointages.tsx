@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import SyntheseDialog from "../../components/common/SyntheseDialog";
+import { useNavigate } from "react-router";
 import ValidationPointageDialog from "../../components/common/ValidationPointageDialog";
 import { useToast } from "../../context/toast";
 import { CloseLineIcon, DownloadIcon, TableIcon, TimeIcon } from "../../icons";
@@ -90,14 +90,13 @@ function pairesFlexibles(pointages: Pointage[]): PaireFlexible[] {
 /** Consultation des pointages déjà enregistrés sur ce poste. */
 export default function Pointages() {
   const toast = useToast();
+  const navigate = useNavigate();
   const [pointages, setPointages] = useState<Pointage[]>([]);
   const [decisionsEnAttente, setDecisionsEnAttente] = useState(0);
   const [occupe, setOccupe] = useState(false);
   const [pointageAValider, setPointageAValider] = useState<Pointage | null>(null);
   const [limiteFlexibles, setLimiteFlexibles] = useState(5);
   const [limiteGlobales, setLimiteGlobales] = useState(10);
-  const [syntheseOuverte, setSyntheseOuverte] = useState<TypeSynthese | null>(null);
-  const [deuxTypesSynthese, setDeuxTypesSynthese] = useState(false);
   const [choixSyntheseOuvert, setChoixSyntheseOuvert] = useState(false);
   const [chargementSynthese, setChargementSynthese] = useState(false);
 
@@ -146,7 +145,8 @@ export default function Pointages() {
 
   /**
    * « Voir la synthèse » : popup de choix uniquement si le site possède réellement
-   * les deux types de synthèse (standard et flexible). Sinon ouverture directe.
+   * les deux types de synthèse (standard et flexible). La synthèse choisie s'ouvre
+   * ensuite sur sa propre page, jamais dans une popup.
    */
   async function ouvrirSynthese() {
     if (chargementSynthese) return;
@@ -157,14 +157,14 @@ export default function Pointages() {
         donnees.pointages,
         donnees.modesPostesActifs,
       );
-      const deux = standard && flexible;
-      setDeuxTypesSynthese(deux);
-      if (deux) {
+      if (standard && flexible) {
         setChoixSyntheseOuvert(true);
-      } else if (flexible || (!standard && donnees.typeSociete === "universite")) {
-        setSyntheseOuverte("enseignant");
       } else {
-        setSyntheseOuverte("employe");
+        const type: TypeSynthese =
+          flexible || (!standard && donnees.typeSociete === "universite")
+            ? "enseignant"
+            : "employe";
+        navigate(`/synthese?type=${type}`);
       }
     } catch (e) {
       toast.erreur(e instanceof Error ? e.message : String(e));
@@ -413,15 +413,8 @@ export default function Pointages() {
         onFermer={() => setChoixSyntheseOuvert(false)}
         onChoisir={type => {
           setChoixSyntheseOuvert(false);
-          setSyntheseOuverte(type);
+          navigate(`/synthese?type=${type}`);
         }}
-      />
-
-      <SyntheseDialog
-        type={syntheseOuverte}
-        deuxTypes={deuxTypesSynthese}
-        onChangerType={type => setSyntheseOuverte(type)}
-        onFermer={() => setSyntheseOuverte(null)}
       />
     </div>
   );
@@ -471,7 +464,7 @@ function ChoixSyntheseDialog({ ouvert, onChoisir, onFermer }: PropsChoixSynthese
             </h2>
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
               Ce site possède les deux types de postes (standard et flexible). Choisissez la
-              synthèse à consulter.
+              synthèse à consulter : elle s&apos;ouvre sur sa propre page.
             </p>
           </div>
           <button

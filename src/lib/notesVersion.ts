@@ -14,6 +14,14 @@ export interface LivraisonNotes {
 /** De la plus récente à la plus ancienne. */
 export const NOTES_LIVRAISONS: LivraisonNotes[] = [
   {
+    version: "1.2.21",
+    notes: [
+      "La synthèse (Employé ou Enseignant) ne s'affiche plus dans une fenêtre popup mais dans une véritable page dédiée de l'application (avec le menu latéral et un bouton « Retour aux pointages »).",
+      "Depuis Pointages, le popup « Synthèse employé / Synthèse enseignant » reste affiché uniquement si le site possède les deux types ; après le choix, la page correspondante s'ouvre à l'adresse dédiée.",
+      "Sur la page de synthèse, on peut passer directement de Synthèse Employé à Synthèse Enseignant par les onglets en haut (lorsque le site possède les deux types).",
+    ],
+  },
+  {
     version: "1.2.20",
     notes: [
       "Paramètres : le bouton « Mettre à jour » ouvre désormais un popup présentant le contenu de la mise à jour avant de lancer quoi que ce soit.",

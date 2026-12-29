@@ -1,6 +1,7 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { CloseLineIcon, RefreshIcon, TableIcon } from "../../icons";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import PageMeta from "../../components/common/PageMeta";
+import { AngleLeftIcon, RefreshIcon, TableIcon } from "../../icons";
 import {
   COLONNES_FUSIONNEES_ENSEIGNANT,
   COLONNES_SYNTHESE_EMPLOYE,
@@ -8,18 +9,11 @@ import {
   NON_MARQUE,
   construireSyntheseEmploye,
   construireSyntheseEnseignant,
+  modesSyntheseDisponibles,
   type LigneSyntheseEnseignant,
   type TypeSynthese,
 } from "../../lib/synthese";
 import { chargerDonneesSyntheseLocale, type DonneesSyntheseLocale } from "../../lib/syntheseLocale";
-
-interface Props {
-  type: TypeSynthese | null;
-  /** Vrai uniquement si le site possède réellement les deux types de synthèse. */
-  deuxTypes: boolean;
-  onChangerType: (type: TypeSynthese) => void;
-  onFermer: () => void;
-}
 
 /** Découpe les lignes déjà regroupées en blocs contigus Date + Matricule. */
 function decouperEnBlocs(lignes: LigneSyntheseEnseignant[]): LigneSyntheseEnseignant[][] {
@@ -45,20 +39,24 @@ function dateAffichee(dateIso: string): string {
   return annee && mois && jour ? `${jour}/${mois}/${annee}` : dateIso;
 }
 
+function estTypeSynthese(valeur: string | null): valeur is TypeSynthese {
+  return valeur === "employe" || valeur === "enseignant";
+}
+
 /**
- * Affichage web des onglets « Synthèse Employé » (17 colonnes) et « Synthèse
+ * Page dédiée aux onglets « Synthèse Employé » (17 colonnes) et « Synthèse
  * Enseignant » (10 colonnes A:J, colonnes A:E et I fusionnées par bloc Date +
  * Matricule via rowSpan, « Non-marqué » en rouge).
  */
-export default function SyntheseDialog({ type, deuxTypes, onChangerType, onFermer }: Props) {
-  const ouvert = type !== null;
+export default function Synthese() {
+  const [parametres, setParametres] = useSearchParams();
+  const typeParam = parametres.get("type");
+
   const [donnees, setDonnees] = useState<DonneesSyntheseLocale | null>(null);
   const [chargement, setChargement] = useState(false);
   const [erreur, setErreur] = useState("");
   const [filtreDate, setFiltreDate] = useState("");
   const [recherche, setRecherche] = useState("");
-  const fermerRef = useRef(onFermer);
-  fermerRef.current = onFermer;
 
   const charger = useCallback(async () => {
     setChargement(true);
@@ -73,28 +71,42 @@ export default function SyntheseDialog({ type, deuxTypes, onChangerType, onFerme
   }, []);
 
   useEffect(() => {
-    if (!ouvert) return;
-    setFiltreDate("");
-    setRecherche("");
     void charger();
     const rafraichir = () => void charger();
     window.addEventListener("rhcl:file-change", rafraichir);
     return () => window.removeEventListener("rhcl:file-change", rafraichir);
-  }, [ouvert, charger]);
+  }, [charger]);
 
+  const { deuxTypes, modeUnique } = useMemo(() => {
+    if (!donnees) return { deuxTypes: false, modeUnique: null };
+    const { standard, flexible } = modesSyntheseDisponibles(
+      donnees.pointages,
+      donnees.modesPostesActifs,
+    );
+    const unique: TypeSynthese =
+      flexible || (!standard && donnees.typeSociete === "universite")
+        ? "enseignant"
+        : "employe";
+    return { deuxTypes: standard && flexible, modeUnique: unique };
+  }, [donnees]);
+
+  const type: TypeSynthese =
+    modeUnique && !deuxTypes
+      ? modeUnique
+      : estTypeSynthese(typeParam)
+        ? typeParam
+        : modeUnique ?? "employe";
+
+  /* Arrivée directe sur /synthese sans type valide (ou sur un type absent de ce
+     site) : l'URL est alignée sur la synthèse réellement affichée. */
   useEffect(() => {
-    if (!ouvert) return;
-    const gererTouche = (evenement: KeyboardEvent) => {
-      if (evenement.key === "Escape") fermerRef.current();
-    };
-    document.addEventListener("keydown", gererTouche);
-    const debordementPrecedent = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", gererTouche);
-      document.body.style.overflow = debordementPrecedent;
-    };
-  }, [ouvert]);
+    if (!donnees) return;
+    if (typeParam !== type) setParametres({ type }, { replace: true });
+  }, [typeParam, type, donnees, setParametres]);
+
+  const changerType = (nouveau: TypeSynthese) => {
+    setParametres({ type: nouveau }, { replace: true });
+  };
 
   const lignesEmploye = useMemo(
     () => construireSyntheseEmploye(donnees?.pointages ?? []),
@@ -129,8 +141,6 @@ export default function SyntheseDialog({ type, deuxTypes, onChangerType, onFerme
     });
   }, [lignesEnseignant, filtreDate, recherche]);
 
-  if (!type) return null;
-
   const titre = type === "employe" ? "Synthèse Employé" : "Synthèse Enseignant";
   const nbRetards = employeFiltre.filter(ligne => ligne.enRetard).length;
   const nbPaireEnseignant = blocsEnseignantFiltres.reduce((somme, bloc) => somme + bloc.length, 0);
@@ -141,50 +151,39 @@ export default function SyntheseDialog({ type, deuxTypes, onChangerType, onFerme
     0,
   );
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-2 sm:p-4 lg:p-6"
-      onMouseDown={evenement => {
-        if (evenement.target === evenement.currentTarget) onFermer();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="synthese-titre"
-        className="flex max-h-[94vh] w-full max-w-[1600px] flex-col overflow-hidden rounded-2xl bg-white shadow-2xl dark:bg-gray-900"
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-gray-200 px-5 py-4 dark:border-gray-800">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <TableIcon className="size-5 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
-              <h2 id="synthese-titre" className="text-lg font-bold text-gray-900 dark:text-white">
-                {titre}
-              </h2>
-            </div>
-            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {donnees?.site ? `Site : ${donnees.site} · ` : ""}
-              {type === "employe"
-                ? "Postes standards : une ligne par employé et par jour, avec retards et heures travaillées."
-                : "Postes flexibles : une ligne par paire arrivée/départ, regroupée par Date et Matricule."}{" "}
-              Source : pointages locaux de ce poste (badges « À valider » exclus).
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onFermer}
-            aria-label="Fermer la synthèse"
-            className="rounded-lg p-2 text-gray-500 hover:bg-gray-100 hover:text-gray-700 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-200"
-          >
-            <CloseLineIcon className="size-5" aria-hidden="true" />
-          </button>
-        </div>
+  return (
+    <div className="space-y-5">
+      <PageMeta title="Synthèse | RHConnect Lite" description="Synthèse Employé et Enseignant des pointages locaux." />
 
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2.5">
+            <TableIcon className="size-6 shrink-0 text-brand-600 dark:text-brand-400" aria-hidden="true" />
+            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">{titre}</h1>
+          </div>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {donnees?.site ? `Site : ${donnees.site} · ` : ""}
+            {type === "employe"
+              ? "Postes standards : une ligne par employé et par jour, avec retards et heures travaillées."
+              : "Postes flexibles : une ligne par paire arrivée/départ, regroupée par Date et Matricule."}{" "}
+            Source : pointages locaux de ce poste (badges « À valider » exclus).
+          </p>
+        </div>
+        <Link
+          to="/pointages"
+          className="inline-flex items-center gap-2 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800"
+        >
+          <AngleLeftIcon className="size-4" aria-hidden="true" />
+          Retour aux pointages
+        </Link>
+      </header>
+
+      <section className="overflow-hidden rounded-2xl bg-white shadow-sm dark:bg-gray-900">
         {deuxTypes && (
           <div className="flex flex-wrap gap-2 border-b border-gray-100 px-5 pt-3 dark:border-gray-800/60">
             <button
               type="button"
-              onClick={() => onChangerType("employe")}
+              onClick={() => changerType("employe")}
               className={`rounded-t-lg border-b-2 px-4 py-2 text-sm font-semibold transition ${
                 type === "employe"
                   ? "border-brand-600 text-brand-700 dark:border-brand-400 dark:text-brand-300"
@@ -195,7 +194,7 @@ export default function SyntheseDialog({ type, deuxTypes, onChangerType, onFerme
             </button>
             <button
               type="button"
-              onClick={() => onChangerType("enseignant")}
+              onClick={() => changerType("enseignant")}
               className={`rounded-t-lg border-b-2 px-4 py-2 text-sm font-semibold transition ${
                 type === "enseignant"
                   ? "border-brand-600 text-brand-700 dark:border-brand-400 dark:text-brand-300"
@@ -278,7 +277,7 @@ export default function SyntheseDialog({ type, deuxTypes, onChangerType, onFerme
           </div>
         </div>
 
-        <div className="relative flex-1 overflow-auto">
+        <div className="overflow-x-auto">
           {erreur && (
             <div className="m-5 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-950 dark:text-red-200">
               {erreur}
@@ -415,22 +414,12 @@ export default function SyntheseDialog({ type, deuxTypes, onChangerType, onFerme
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 px-5 py-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
-          <span>
-            {type === "enseignant"
-              ? "Colonnes fusionnées verticalement par bloc Date + Matricule (comme A:E et I dans Google Sheets). « Non-marqué » signale un horaire manquant."
-              : "Un fond rouge signale un retard ou une anomalie d'horaire (arrivée, pause, reprise ou départ), identique à l'onglet Google Sheets."}
-          </span>
-          <button
-            type="button"
-            onClick={onFermer}
-            className="rounded-lg bg-brand-600 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-700"
-          >
-            Fermer
-          </button>
+        <div className="border-t border-gray-200 px-5 py-3 text-xs text-gray-500 dark:border-gray-800 dark:text-gray-400">
+          {type === "enseignant"
+            ? "Colonnes fusionnées verticalement par bloc Date + Matricule (comme A:E et I dans Google Sheets). « Non-marqué » signale un horaire manquant."
+            : "Un fond rouge signale un retard ou une anomalie d'horaire (arrivée, pause, reprise ou départ), identique à l'onglet Google Sheets."}
         </div>
-      </div>
-    </div>,
-    document.body,
+      </section>
+    </div>
   );
 }
